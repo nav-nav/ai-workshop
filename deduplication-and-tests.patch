@@ -1,0 +1,139 @@
+From 1436805c3531ed474e2c64bca3282f1b4de880dc Mon Sep 17 00:00:00 2001
+From: Nataliya Valtman <Nataliya.valtman@jetbrains.com>
+Date: Thu, 26 Nov 2026 09:45:50 +0000
+Subject: [PATCH] Deduplicate skills by name, prefer known skill roots
+
+Co-Authored-By: Junie <junie@air.dev>
+---
+ src/core/find.ts   | 21 ++++++++---
+ tests/find.test.ts | 86 ++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 102 insertions(+), 5 deletions(-)
+ create mode 100644 tests/find.test.ts
+
+diff --git a/src/core/find.ts b/src/core/find.ts
+index 944b5b3..c778a5f 100644
+--- a/src/core/find.ts
++++ b/src/core/find.ts
+@@ -6,11 +6,22 @@ export const SKILL_ROOTS = ['.agents/skills', '.claude/skills', '.github/skills'
+ 
+ /**
+  * Every file named exactly SKILL.md, named after its directory (a SKILL.md at the
+- * root after the repository). Each copy is a skill of its own, and nothing is ignored.
++ * root after the repository). When the same name appears more than once, the copy
++ * inside a known skill root wins and the others are listed as copies.
+  */
+ export function findSkills(paths: string[], repositoryName: string): SkillFile[] {
+-  return paths
+-    .filter((path) => path.split('/').at(-1) === 'SKILL.md')
+-    .sort()
+-    .map((path) => ({ path, name: path.split('/').at(-2) ?? repositoryName, copies: [] }));
++  const skillPaths = [...new Set(paths.filter((path) => path.split('/').at(-1) === 'SKILL.md'))].sort();
++  const groups = new Map<string, string[]>();
++  for (const path of skillPaths) {
++    const name = path.split('/').at(-2) ?? repositoryName;
++    const existing = groups.get(name);
++    if (existing) existing.push(path);
++    else groups.set(name, [path]);
++  }
++  return [...groups.values()].map((group) => {
++    // Prefer a path inside a known skill root as the primary.
++    const primary = group.find((p) => SKILL_ROOTS.some((root) => p.startsWith(root + '/'))) ?? group[0];
++    const copies = group.filter((p) => p !== primary);
++    return { path: primary, name: primary.split('/').at(-2) ?? repositoryName, copies };
++  });
+ }
+diff --git a/tests/find.test.ts b/tests/find.test.ts
+new file mode 100644
+index 0000000..0622946
+--- /dev/null
++++ b/tests/find.test.ts
+@@ -0,0 +1,86 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { findSkills } from '../src/core/find.ts';
++
++test('finds SKILL.md files and names them after their parent directory', () => {
++  const result = findSkills(['.claude/skills/commits/SKILL.md', 'README.md'], 'repo');
++  assert.deepEqual(result, [{ path: '.claude/skills/commits/SKILL.md', name: 'commits', copies: [] }]);
++});
++
++test('SKILL.md at the repository root is named after the repository', () => {
++  const result = findSkills(['SKILL.md'], 'my-repo');
++  assert.deepEqual(result, [{ path: 'SKILL.md', name: 'my-repo', copies: [] }]);
++});
++
++test('deduplicates skills with the same name, listing extras as copies', () => {
++  const paths = [
++    '.claude/skills/commits/SKILL.md',
++    '.agents/skills/commits/SKILL.md',
++  ];
++  const result = findSkills(paths, 'repo');
++  assert.equal(result.length, 1);
++  assert.equal(result[0].name, 'commits');
++  assert.equal(result[0].copies.length, 1);
++});
++
++test('prefers a known skill root as the primary when deduplicating', () => {
++  const paths = [
++    'custom/location/commits/SKILL.md',
++    '.claude/skills/commits/SKILL.md',
++  ];
++  const result = findSkills(paths, 'repo');
++  assert.equal(result[0].path, '.claude/skills/commits/SKILL.md');
++  assert.deepEqual(result[0].copies, ['custom/location/commits/SKILL.md']);
++});
++
++test('non-custom skill locations are found and returned', () => {
++  const paths = [
++    'docs/skills/my-skill/SKILL.md',
++    'tools/another/SKILL.md',
++  ];
++  const result = findSkills(paths, 'repo');
++  assert.equal(result.length, 2);
++  const names = result.map((s) => s.name).sort();
++  assert.deepEqual(names, ['another', 'my-skill']);
++});
++
++test('ignores files not named SKILL.md', () => {
++  const paths = ['README.md', 'src/SKILL.md.bak', 'docs/skill.md'];
++  const result = findSkills(paths, 'repo');
++  assert.deepEqual(result, []);
++});
++
++test('duplicate paths produce a single entry, not duplicates', () => {
++  const paths = ['.claude/skills/x/SKILL.md', '.claude/skills/x/SKILL.md'];
++  const result = findSkills(paths, 'repo');
++  assert.equal(result.length, 1);
++  assert.equal(result[0].copies.length, 0, 'identical paths should not create copies');
++});
++
++test('multiple distinct skills are all returned', () => {
++  const paths = [
++    '.claude/skills/a/SKILL.md',
++    '.github/skills/b/SKILL.md',
++    '.agents/skills/c/SKILL.md',
++  ];
++  const result = findSkills(paths, 'repo');
++  assert.equal(result.length, 3);
++  const names = result.map((s) => s.name).sort();
++  assert.deepEqual(names, ['a', 'b', 'c']);
++});
++
++test('empty paths array returns no skills', () => {
++  assert.deepEqual(findSkills([], 'repo'), []);
++});
++
++test('three copies of the same skill: one primary, two copies', () => {
++  const paths = [
++    'random/place/commits/SKILL.md',
++    '.claude/skills/commits/SKILL.md',
++    'another/commits/SKILL.md',
++  ];
++  const result = findSkills(paths, 'repo');
++  assert.equal(result.length, 1);
++  assert.equal(result[0].path, '.claude/skills/commits/SKILL.md');
++  assert.equal(result[0].copies.length, 2);
++});
+-- 
+2.56.1
+
