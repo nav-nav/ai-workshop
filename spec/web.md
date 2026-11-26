@@ -19,7 +19,12 @@ The browser backend (`src/browser.ts`) reaches GitHub through the server that se
 `src/serve.ts` serves the static files in `web/` and nothing outside it, and the two `/api/` paths below: a path that resolves outside `web/` (for example `/../package.json`) is a 404.
 It listens on `127.0.0.1` only (`HOST` and `PORT` override). It keeps serving until it is stopped, also on a Node without `import.meta.main`. With `OPEN` set, it opens the page in the default browser once it listens.
 ## GITHUB_TOKEN
-`GITHUB_TOKEN`, optional, set where `npm run serve` runs (for the **Web UI** run configuration: in its environment variables, or the IDE's): a higher GitHub rate limit, and code search, as in the CLI; required for an organization or user. The page cannot read environment variables, so:
+`GITHUB_TOKEN`, optional: a higher GitHub rate limit, and code search, as in the CLI; required for an organization or user. Set where `npm run serve` runs, or in a `.env` file at the project root (`GITHUB_TOKEN=…`), which `npm run serve` reads (`node --env-file-if-exists=.env`), so the **Web UI** run configuration gets it too (issue #22):
+- `.env` is git-ignored; the shared run configuration holds no token.
+- A `GITHUB_TOKEN` already in the environment (the run configuration's environment variables, the IDE's, the shell's) wins over `.env`.
+- No `.env` → the server starts as before, with the environment's token or none.
+
+The page cannot read environment variables, so:
 - `GET /api/config` → `{"token": true | false}`: whether the server has one; *never the token*. The page asks before every scan.
 - `GET /api/github?url=<GitHub URL>` → GitHub's answer, status and body. The server adds `Authorization: Bearer $GITHUB_TOKEN` for `api.github.com`; raw files go without it, as in the CLI.
   - Only `https://api.github.com/…` and `https://raw.githubusercontent.com/…`; any other URL → 400.
@@ -28,4 +33,4 @@ It listens on `127.0.0.1` only (`HOST` and `PORT` override). It keeps serving un
 ## Commands
 - `npm run build:web`: bundle for the browser
 - `npm run serve`: build and start the server
-- IntelliJ IDEA: the shared **Web UI** run configuration (`.run/Web UI.run.xml`) rebuilds the bundle first (a *Before launch* `npm run build:web`), then runs `npm run serve` with `OPEN=1`, so the page opens in the browser with the current code
+- IntelliJ IDEA: the shared **Web UI** run configuration (`.run/Web UI.run.xml`) rebuilds the bundle first (a *Before launch* `npm run build:web`), then runs `npm run serve` with `OPEN=1`, so the page opens in the browser with the current code; with `GITHUB_TOKEN` from `.env` (above)

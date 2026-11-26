@@ -16,7 +16,8 @@ build-tools-bump-gradle-api — Bumps the Gradle API version that Kotlin Gradle 
 `./skill-atlas scan https://github.com/<owner>` scans every repository of an organization or user; that needs
 `GITHUB_TOKEN` (code search).
 
-Set `GITHUB_TOKEN` for a higher GitHub rate limit, for the CLI and for `npm run serve` (the web view). `npm test` runs the tests; `npm run record` records
+Set `GITHUB_TOKEN` for a higher GitHub rate limit, for the CLI and for `npm run serve` (the web view); `npm run serve`,
+and so the IDEA **Web UI** run configuration, also reads it from a git-ignored `.env` (`GITHUB_TOKEN=…`). `npm test` runs the tests; `npm run record` records
 again what GitHub answers for the repositories and organizations they scan end to end ([tests/recordings/](tests/recordings/)),
 and `npm run results` stores again what the CLI prints for them ([tests/results/](tests/results/)). CI fails
 when a commit changes what it prints and the stored results were not updated with it.
