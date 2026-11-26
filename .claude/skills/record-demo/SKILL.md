@@ -20,7 +20,8 @@ npm run build:web                                  # web/web.js from the current
 ## 2. Pick the scenario
 
 The user's argument says what to show. [scenario.ts](scenario.ts), the default, scans
-`https://github.com/JetBrains/koog`, filters the skills by "java" and opens a card.
+`https://github.com/JetBrains/koog`, filters the skills by "java" and opens two skills in the
+detail panel.
 
 For anything else, write a scenario file outside the repository (for example in `$TMPDIR`) that
 default-exports a `Scenario` from [record.ts](record.ts):
@@ -35,7 +36,8 @@ export default (async ({ page, pause }) => {
 }) satisfies Scenario;
 ```
 
-- Selectors: `#repo-url`, the **Scan** button, `#status`, `#filter`, `.skill-card` (`summary` opens it).
+- Selectors: `#repo-url`, the **Scan** button, `#status`, `#filter`, `.skill-card` (a button;
+  clicking it fills `#detail-panel`).
 - Type with `pressSequentially(…, { delay })` and `pause()` between steps, so a viewer can follow.
 - Offline, GitHub answers from [tests/recordings/](../../../tests/recordings/): only
   `JetBrains/koog`, `JetBrains/android` and `JetBrains/MPS` can be scanned. Any other repository
@@ -52,6 +54,8 @@ keeps the partial video; fix the scenario and record again (same `--name` overwr
 
 ## 4. Check and report
 
-Confirm the file exists and is not empty (`ls -lh demo/`). Report its path. Do not commit it unless
-the user asks. `demo/` is in `.gitignore`, so to commit a video, add it with
-`git add -f demo/<name>.webm`.
+Confirm the file exists and is not empty (`ls -lh demo/`). Report its path.
+
+Always commit the demo with the change it shows: `demo/` is in `.gitignore`, so add it with
+`git add -f demo/<name>.webm`. The commit message must link to the video on GitHub:
+`https://github.com/<owner>/<repo>/blob/<branch>/demo/<name>.webm`.

@@ -306,6 +306,8 @@ test('index.html has the input field, scan button, and result container', async 
 
 /** An element with just what src/web.ts touches. */
 class FakeElement {
+  tagName: string;
+  type = '';
   className = '';
   value = '';
   hidden = false;
@@ -314,17 +316,24 @@ class FakeElement {
   listeners: Record<string, (event: { preventDefault(): void }) => unknown> = {};
   #text = '';
   #html = '';
+  constructor(tagName = 'div') { this.tagName = tagName.toUpperCase(); }
   get textContent() { return this.#text + this.children.map((child) => child.textContent).join(''); }
   set textContent(text: string) { this.#text = String(text); this.#html = this.#text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); this.children = []; }
   get innerHTML() { return this.#html; }
   set innerHTML(html: string) { this.#html = String(html); this.#text = this.#html.replace(/<[^>]*>/g, ''); this.children = []; }
   appendChild(child: FakeElement) { this.children.push(child); return child; }
   addEventListener(type: string, listener: (event: { preventDefault(): void }) => unknown) { this.listeners[type] = listener; }
+  querySelector(selector: string): FakeElement | null {
+    const all = this.querySelectorAll(selector);
+    return all.length > 0 ? all[0] : null;
+  }
   querySelectorAll(selector: string): FakeElement[] {
     const matches: FakeElement[] = [];
-    assert.ok(selector.startsWith('.'), 'a class selector');
+    const classes = selector.split('.').filter(Boolean);
+    assert.ok(classes.length > 0, 'a class selector');
     const visit = (el: FakeElement) => {
-      if (el.className.split(' ').includes(selector.slice(1))) matches.push(el);
+      const elClasses = el.className.split(' ');
+      if (classes.every((cls) => elClasses.includes(cls))) matches.push(el);
       for (const child of el.children) visit(child);
     };
     for (const child of this.children) visit(child);
@@ -345,7 +354,7 @@ async function openPage(fetch: typeof globalThis.fetch) {
   assert.doesNotMatch(code, /^\s*(import|export)\b/m, 'the bundle is self-contained');
 
   const elements: Record<string, FakeElement> = {};
-  for (const id of ['scan-form', 'repo-url', 'filter', 'status', 'results']) {
+  for (const id of ['scan-form', 'repo-url', 'filter', 'status', 'results', 'detail-panel']) {
     const element = new FakeElement();
     // As in a browser, an element starts as index.html declares it: the `hidden` attribute hides it.
     const tag = new RegExp(`<[a-z]+\\b[^>]*\\bid="${id}"[^>]*>`).exec(html);
@@ -356,7 +365,7 @@ async function openPage(fetch: typeof globalThis.fetch) {
   const window: Record<string, unknown> = {
     fetch,
     TextDecoder,
-    document: { getElementById: (id: string) => elements[id] ?? null, createElement: () => new FakeElement() },
+    document: { getElementById: (id: string) => elements[id] ?? null, createElement: (tag: string) => new FakeElement(tag) },
   };
   let windowStatus = '';
   Object.defineProperty(window, 'status', { get: () => windowStatus, set: (value) => { windowStatus = String(value); } });
@@ -368,6 +377,7 @@ async function openPage(fetch: typeof globalThis.fetch) {
     status: elements.status,
     results: elements.results,
     filter: elements.filter,
+    detail: elements['detail-panel'],
     /** Types the URL and presses Scan; resolves once the page has handled it. */
     async scan(url: string, whileScanning?: () => void) {
       elements['repo-url'].value = url;
@@ -382,6 +392,14 @@ async function openPage(fetch: typeof globalThis.fetch) {
       elements.filter.value = text;
       const handler = elements.filter.listeners.input;
       assert.ok(handler, 'the filter listens for input');
+      handler({ preventDefault() {} });
+    },
+    /** Clicks a skill card by its index among all rendered cards. */
+    select(index: number) {
+      const cards = elements.results.querySelectorAll('.skill-card');
+      assert.ok(index < cards.length, `card index ${index} is within ${cards.length} cards`);
+      const handler = cards[index].listeners.click;
+      assert.ok(handler, 'the card listens for click');
       handler({ preventDefault() {} });
     },
   };
@@ -524,6 +542,92 @@ test('page: filter is reset on new scan', async () => {
 
   await page.scan('https://github.com/JetBrains/multi');
   assert.equal(page.filter.value, '', 'filter value is cleared on new scan');
+});
+
+// --- skill detail panel: clicking a skill on the right shows its details on the left ---
+
+test('index.html has the detail panel', async () => {
+  const html = await readFile(join(WEB, 'index.html'), 'utf8');
+  assert.ok(html.includes('id="detail-panel"'), 'has the detail panel');
+});
+
+test('page: detail panel is hidden before scan', async () => {
+  const page = await openPage(replay(EXAMPLE) as typeof fetch);
+  assert.equal(page.detail.hidden, true, 'the detail panel starts hidden');
+});
+
+test('page: detail panel is hidden after scan, before clicking a skill', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  assert.equal(page.detail.hidden, true, 'detail panel stays hidden until a skill is clicked');
+});
+
+test('page: clicking a skill shows its details in the detail panel', async () => {
+  const page = await openPage(replay(EXAMPLE) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/example');
+  page.select(0);
+  assert.equal(page.detail.hidden, false, 'detail panel is shown after clicking');
+  assert.match(page.detail.textContent, /commits/, 'shows the skill name');
+  assert.match(page.detail.textContent, /Write commit messages/, 'shows the description');
+  assert.match(page.detail.textContent, /\.claude\/skills\/commits\/SKILL\.md/, 'shows the path');
+  assert.match(page.detail.textContent, /Body here\./, 'shows the body');
+});
+
+test('page: clicking a different skill replaces the detail panel content', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  page.select(0);
+  assert.match(page.detail.textContent, /commits/);
+  page.select(1);
+  assert.match(page.detail.textContent, /deploy/);
+  assert.doesNotMatch(page.detail.textContent, /# Commits/);
+});
+
+test('page: clicking a skill highlights it as selected', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  const cards = page.results.querySelectorAll('.skill-card');
+  page.select(0);
+  assert.ok(cards[0].className.includes('selected'), 'first card is selected');
+  page.select(1);
+  assert.ok(!cards[0].className.includes('selected'), 'first card is deselected');
+  assert.ok(cards[1].className.includes('selected'), 'second card is selected');
+});
+
+test('page: each skill card is a button, so the keyboard can reach and activate it', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  const cards = page.results.querySelectorAll('.skill-card');
+  assert.ok(cards.length > 0, 'there are cards');
+  for (const card of cards) {
+    // A browser focuses a <button> with Tab and fires its click listener on Enter and Space.
+    assert.equal(card.tagName, 'BUTTON', 'the card is a button');
+    assert.equal(card.type, 'button', 'the button submits nothing');
+  }
+});
+
+test('index.html keeps the skill list on the right while the detail panel is hidden', async () => {
+  const html = await readFile(join(WEB, 'index.html'), 'utf8');
+  const list = /\.skill-list\s*\{([^}]*)\}/.exec(html);
+  assert.ok(list, 'has a .skill-list rule');
+  // The panel comes first in the flex row; when hidden, only the auto margin keeps the list right.
+  assert.ok(html.indexOf('id="detail-panel"') < html.indexOf('class="skill-list"'), 'the panel is left of the list');
+  assert.match(list[1], /margin-left:\s*auto/, 'the list is pushed to the right edge');
+});
+
+test('index.html keeps a filtered-out card hidden, though cards are display: block', async () => {
+  const html = await readFile(join(WEB, 'index.html'), 'utf8');
+  assert.match(html, /\.skill-card\[hidden\]\s*\{\s*display:\s*none;?\s*\}/);
+});
+
+test('page: detail panel is cleared on new scan', async () => {
+  const rec = multiSkillRecording();
+  const page = await openPage(replay(rec) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  page.select(0);
+  assert.equal(page.detail.hidden, false);
+  await page.scan('https://github.com/JetBrains/multi');
+  assert.equal(page.detail.hidden, true, 'detail panel is hidden after a new scan');
 });
 
 // --- GITHUB_TOKEN: the server's token, used for the page's GitHub requests (issue #10) ---
