@@ -306,6 +306,8 @@ test('index.html has the input field, scan button, and result container', async 
 
 /** An element with just what src/web.ts touches. */
 class FakeElement {
+  tagName: string;
+  type = '';
   className = '';
   value = '';
   hidden = false;
@@ -314,6 +316,7 @@ class FakeElement {
   listeners: Record<string, (event: { preventDefault(): void }) => unknown> = {};
   #text = '';
   #html = '';
+  constructor(tagName = 'div') { this.tagName = tagName.toUpperCase(); }
   get textContent() { return this.#text + this.children.map((child) => child.textContent).join(''); }
   set textContent(text: string) { this.#text = String(text); this.#html = this.#text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); this.children = []; }
   get innerHTML() { return this.#html; }
@@ -362,7 +365,7 @@ async function openPage(fetch: typeof globalThis.fetch) {
   const window: Record<string, unknown> = {
     fetch,
     TextDecoder,
-    document: { getElementById: (id: string) => elements[id] ?? null, createElement: () => new FakeElement() },
+    document: { getElementById: (id: string) => elements[id] ?? null, createElement: (tag: string) => new FakeElement(tag) },
   };
   let windowStatus = '';
   Object.defineProperty(window, 'status', { get: () => windowStatus, set: (value) => { windowStatus = String(value); } });
@@ -589,6 +592,32 @@ test('page: clicking a skill highlights it as selected', async () => {
   page.select(1);
   assert.ok(!cards[0].className.includes('selected'), 'first card is deselected');
   assert.ok(cards[1].className.includes('selected'), 'second card is selected');
+});
+
+test('page: each skill card is a button, so the keyboard can reach and activate it', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  const cards = page.results.querySelectorAll('.skill-card');
+  assert.ok(cards.length > 0, 'there are cards');
+  for (const card of cards) {
+    // A browser focuses a <button> with Tab and fires its click listener on Enter and Space.
+    assert.equal(card.tagName, 'BUTTON', 'the card is a button');
+    assert.equal(card.type, 'button', 'the button submits nothing');
+  }
+});
+
+test('index.html keeps the skill list on the right while the detail panel is hidden', async () => {
+  const html = await readFile(join(WEB, 'index.html'), 'utf8');
+  const list = /\.skill-list\s*\{([^}]*)\}/.exec(html);
+  assert.ok(list, 'has a .skill-list rule');
+  // The panel comes first in the flex row; when hidden, only the auto margin keeps the list right.
+  assert.ok(html.indexOf('id="detail-panel"') < html.indexOf('class="skill-list"'), 'the panel is left of the list');
+  assert.match(list[1], /margin-left:\s*auto/, 'the list is pushed to the right edge');
+});
+
+test('index.html keeps a filtered-out card hidden, though cards are display: block', async () => {
+  const html = await readFile(join(WEB, 'index.html'), 'utf8');
+  assert.match(html, /\.skill-card\[hidden\]\s*\{\s*display:\s*none;?\s*\}/);
 });
 
 test('page: detail panel is cleared on new scan', async () => {
