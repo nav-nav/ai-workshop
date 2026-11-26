@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { createContext, Script } from 'node:vm';
 import { createBrowserBackend } from '../src/browser.ts';
 import { browserCommand, createWebServer } from '../src/serve.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
@@ -262,6 +263,94 @@ test('index.html has the input field, scan button, and result container', async 
   assert.ok(html.includes('type="submit"'), 'has a submit button');
   assert.ok(html.includes('id="results"'), 'has a results container');
   assert.ok(html.includes('placeholder='), 'input has a placeholder');
+});
+
+// --- the page: web/web.js in web/index.html, on a minimal DOM ---
+
+/** An element with just what src/web.ts touches. */
+class FakeElement {
+  className = '';
+  value = '';
+  children: FakeElement[] = [];
+  listeners: Record<string, (event: { preventDefault(): void }) => unknown> = {};
+  #text = '';
+  #html = '';
+  get textContent() { return this.#text + this.children.map((child) => child.textContent).join(''); }
+  set textContent(text: string) { this.#text = String(text); this.#html = this.#text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); this.children = []; }
+  get innerHTML() { return this.#html; }
+  set innerHTML(html: string) { this.#html = String(html); this.#text = this.#html.replace(/<[^>]*>/g, ''); this.children = []; }
+  appendChild(child: FakeElement) { this.children.push(child); return child; }
+  addEventListener(type: string, listener: (event: { preventDefault(): void }) => unknown) { this.listeners[type] = listener; }
+}
+
+/**
+ * Loads web/web.js the way web/index.html does, into a window-like global. As in a browser,
+ * the global has the legacy `window.status`, which turns whatever is assigned to it into a string.
+ */
+async function openPage(fetch: typeof globalThis.fetch) {
+  const html = await readFile(join(WEB, 'index.html'), 'utf8');
+  const tag = /<script\b([^>]*)\bsrc="web\.js"[^>]*>/.exec(html);
+  assert.ok(tag, 'index.html loads web.js');
+  const isModule = /\btype="module"/.test(tag[1]);
+  const code = await readFile(join(WEB, 'web.js'), 'utf8');
+  assert.doesNotMatch(code, /^\s*(import|export)\b/m, 'the bundle is self-contained');
+
+  const elements: Record<string, FakeElement> = {};
+  for (const id of ['scan-form', 'repo-url', 'status', 'results']) elements[id] = new FakeElement();
+  const window: Record<string, unknown> = {
+    fetch,
+    TextDecoder,
+    document: { getElementById: (id: string) => elements[id] ?? null, createElement: () => new FakeElement() },
+  };
+  let windowStatus = '';
+  Object.defineProperty(window, 'status', { get: () => windowStatus, set: (value) => { windowStatus = String(value); } });
+  const context = createContext(window);
+  // A module has its own scope, and is strict; a classic script's top-level `var`s are the window's.
+  new Script(isModule ? `"use strict"; (() => {\n${code}\n})();` : code).runInContext(context);
+
+  return {
+    status: elements.status,
+    results: elements.results,
+    /** Types the URL and presses Scan; resolves once the page has handled it. */
+    async scan(url: string, whileScanning?: () => void) {
+      elements['repo-url'].value = url;
+      const submit = elements['scan-form'].listeners.submit;
+      assert.ok(submit, 'the form listens for submit');
+      const handled = submit({ preventDefault() {} });
+      whileScanning?.();
+      await handled;
+    },
+  };
+}
+
+test('index.html loads web.js as a module, as esbuild bundles it (--format=esm)', async () => {
+  const html = await readFile(join(WEB, 'index.html'), 'utf8');
+  assert.match(html, /<script type="module" src="web\.js"><\/script>/);
+  const pkg = JSON.parse(await readFile(join(fileURLToPath(new URL('..', import.meta.url)), 'package.json'), 'utf8'));
+  assert.match(pkg.scripts['build:web'], /--format=esm/);
+});
+
+test('page: pressing Scan shows "Scanning…", then the error GitHub gave (issue #5)', async () => {
+  const limited: Recording = {
+    'https://api.github.com/repos/JetBrains/kotlin': { status: 403, body: { message: 'API rate limit exceeded for 192.0.2.1.' } },
+  };
+  const page = await openPage(replay(limited) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/kotlin', () => {
+    assert.equal(page.status.textContent, 'Scanning…');
+    assert.equal(page.status.className, 'status loading');
+  });
+  assert.equal(page.status.textContent, 'GitHub rate limit reached; set GITHUB_TOKEN');
+  assert.equal(page.status.className, 'status error');
+});
+
+test('page: pressing Scan shows the repository and its skills', async () => {
+  const page = await openPage(replay(EXAMPLE) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/example');
+  assert.equal(page.status.textContent, '');
+  assert.equal(page.status.className, 'status');
+  assert.match(page.results.textContent, /JetBrains\/example/);
+  assert.match(page.results.textContent, /1 skill/);
+  assert.match(page.results.textContent, /commits — Write commit messages/);
 });
 
 // --- IntelliJ IDEA run configuration ---
