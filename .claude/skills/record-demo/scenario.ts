@@ -1,4 +1,4 @@
-// The default demo: scan a recorded repository, filter the skills, open one.
+// The default demo: scan a recorded repository, filter the skills, open two in the detail panel.
 import type { Scenario } from './record.ts';
 
 const scenario: Scenario = async ({ page, pause }) => {
@@ -14,7 +14,10 @@ const scenario: Scenario = async ({ page, pause }) => {
   await page.locator('#filter').fill('');
   await pause();
 
-  await page.locator('.skill-card summary').first().click();
+  await page.locator('.skill-card').first().click();
+  await page.locator('#detail-panel').waitFor();
+  await pause(2000);
+  await page.locator('.skill-card').nth(1).click();
   await pause(2000);
 };
 
