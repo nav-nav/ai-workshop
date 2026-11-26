@@ -2,8 +2,10 @@
 A local page at `http://localhost:3000`.
 ## Input
 A **GitHub repository** URL, or an **organization's or user's** (`https://github.com/<owner>`), typed into the field.
+## Layout
+A split-panel layout: the **skill list** on the right, the **detail panel** on the left. Clicking a skill in the list shows its **name**, **description**, **link** and Markdown **body** in the detail panel; the clicked card is highlighted. The detail panel is hidden until a skill is clicked, and cleared on each new scan.
 ## Output
-Every `SKILL.md`: **name**, **description**, **link** and the Markdown **body** — each in a collapsible card.
+Every `SKILL.md`: **name** and **description** in the skill list on the right.
 ## Organization or user
 As in the CLI (`spec/analysis.md`): the owner, linked, with `N repositories · M skills`; then each repository as a group, with its own header (linked, with its skill count), warnings and cards. No repository with skills → "No SKILL.md files found in this organization's repositories." (or "this user's").
 It needs the server's `GITHUB_TOKEN`; without it, the error says to start `npm run serve` with it set, and nothing is asked of GitHub.

@@ -320,11 +320,17 @@ class FakeElement {
   set innerHTML(html: string) { this.#html = String(html); this.#text = this.#html.replace(/<[^>]*>/g, ''); this.children = []; }
   appendChild(child: FakeElement) { this.children.push(child); return child; }
   addEventListener(type: string, listener: (event: { preventDefault(): void }) => unknown) { this.listeners[type] = listener; }
+  querySelector(selector: string): FakeElement | null {
+    const all = this.querySelectorAll(selector);
+    return all.length > 0 ? all[0] : null;
+  }
   querySelectorAll(selector: string): FakeElement[] {
     const matches: FakeElement[] = [];
-    assert.ok(selector.startsWith('.'), 'a class selector');
+    const classes = selector.split('.').filter(Boolean);
+    assert.ok(classes.length > 0, 'a class selector');
     const visit = (el: FakeElement) => {
-      if (el.className.split(' ').includes(selector.slice(1))) matches.push(el);
+      const elClasses = el.className.split(' ');
+      if (classes.every((cls) => elClasses.includes(cls))) matches.push(el);
       for (const child of el.children) visit(child);
     };
     for (const child of this.children) visit(child);
@@ -345,7 +351,7 @@ async function openPage(fetch: typeof globalThis.fetch) {
   assert.doesNotMatch(code, /^\s*(import|export)\b/m, 'the bundle is self-contained');
 
   const elements: Record<string, FakeElement> = {};
-  for (const id of ['scan-form', 'repo-url', 'filter', 'status', 'results']) {
+  for (const id of ['scan-form', 'repo-url', 'filter', 'status', 'results', 'detail-panel']) {
     const element = new FakeElement();
     // As in a browser, an element starts as index.html declares it: the `hidden` attribute hides it.
     const tag = new RegExp(`<[a-z]+\\b[^>]*\\bid="${id}"[^>]*>`).exec(html);
@@ -368,6 +374,7 @@ async function openPage(fetch: typeof globalThis.fetch) {
     status: elements.status,
     results: elements.results,
     filter: elements.filter,
+    detail: elements['detail-panel'],
     /** Types the URL and presses Scan; resolves once the page has handled it. */
     async scan(url: string, whileScanning?: () => void) {
       elements['repo-url'].value = url;
@@ -382,6 +389,14 @@ async function openPage(fetch: typeof globalThis.fetch) {
       elements.filter.value = text;
       const handler = elements.filter.listeners.input;
       assert.ok(handler, 'the filter listens for input');
+      handler({ preventDefault() {} });
+    },
+    /** Clicks a skill card by its index among all rendered cards. */
+    select(index: number) {
+      const cards = elements.results.querySelectorAll('.skill-card');
+      assert.ok(index < cards.length, `card index ${index} is within ${cards.length} cards`);
+      const handler = cards[index].listeners.click;
+      assert.ok(handler, 'the card listens for click');
       handler({ preventDefault() {} });
     },
   };
@@ -524,6 +539,66 @@ test('page: filter is reset on new scan', async () => {
 
   await page.scan('https://github.com/JetBrains/multi');
   assert.equal(page.filter.value, '', 'filter value is cleared on new scan');
+});
+
+// --- skill detail panel: clicking a skill on the right shows its details on the left ---
+
+test('index.html has the detail panel', async () => {
+  const html = await readFile(join(WEB, 'index.html'), 'utf8');
+  assert.ok(html.includes('id="detail-panel"'), 'has the detail panel');
+});
+
+test('page: detail panel is hidden before scan', async () => {
+  const page = await openPage(replay(EXAMPLE) as typeof fetch);
+  assert.equal(page.detail.hidden, true, 'the detail panel starts hidden');
+});
+
+test('page: detail panel is hidden after scan, before clicking a skill', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  assert.equal(page.detail.hidden, true, 'detail panel stays hidden until a skill is clicked');
+});
+
+test('page: clicking a skill shows its details in the detail panel', async () => {
+  const page = await openPage(replay(EXAMPLE) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/example');
+  page.select(0);
+  assert.equal(page.detail.hidden, false, 'detail panel is shown after clicking');
+  assert.match(page.detail.textContent, /commits/, 'shows the skill name');
+  assert.match(page.detail.textContent, /Write commit messages/, 'shows the description');
+  assert.match(page.detail.textContent, /\.claude\/skills\/commits\/SKILL\.md/, 'shows the path');
+  assert.match(page.detail.textContent, /Body here\./, 'shows the body');
+});
+
+test('page: clicking a different skill replaces the detail panel content', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  page.select(0);
+  assert.match(page.detail.textContent, /commits/);
+  page.select(1);
+  assert.match(page.detail.textContent, /deploy/);
+  assert.doesNotMatch(page.detail.textContent, /# Commits/);
+});
+
+test('page: clicking a skill highlights it as selected', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  const cards = page.results.querySelectorAll('.skill-card');
+  page.select(0);
+  assert.ok(cards[0].className.includes('selected'), 'first card is selected');
+  page.select(1);
+  assert.ok(!cards[0].className.includes('selected'), 'first card is deselected');
+  assert.ok(cards[1].className.includes('selected'), 'second card is selected');
+});
+
+test('page: detail panel is cleared on new scan', async () => {
+  const rec = multiSkillRecording();
+  const page = await openPage(replay(rec) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  page.select(0);
+  assert.equal(page.detail.hidden, false);
+  await page.scan('https://github.com/JetBrains/multi');
+  assert.equal(page.detail.hidden, true, 'detail panel is hidden after a new scan');
 });
 
 // --- GITHUB_TOKEN: the server's token, used for the page's GitHub requests (issue #10) ---

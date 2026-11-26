@@ -16,7 +16,7 @@
     }
 
     .container {
-      max-width: 860px;
+      max-width: 1200px;
       margin: 0 auto;
       padding: 2rem 1rem;
     }
@@ -64,6 +64,65 @@
     .status.loading { color: #6e7781; }
     .status.error { color: #d1242f; }
 
+    .split-layout {
+      display: flex;
+      gap: 1rem;
+      align-items: flex-start;
+    }
+
+    .detail-panel {
+      flex: 1;
+      min-width: 0;
+      position: sticky;
+      top: 1rem;
+    }
+
+    .detail-placeholder {
+      color: #6e7781;
+      font-style: italic;
+      font-size: 0.875rem;
+    }
+
+    .detail-name {
+      font-size: 1.125rem;
+      font-weight: 600;
+      margin-bottom: 0.25rem;
+    }
+
+    .detail-description {
+      font-size: 0.875rem;
+      color: #57606a;
+      margin-bottom: 0.75rem;
+    }
+
+    .detail-meta {
+      font-size: 0.8125rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .detail-meta a { color: #0969da; text-decoration: none; word-break: break-all; }
+    .detail-meta a:hover { text-decoration: underline; }
+    .detail-meta .copies { color: #6e7781; }
+
+    .detail-body {
+      padding: 0.75rem 1rem;
+      font-size: 0.8125rem;
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      background: #f6f8fa;
+      border: 1px solid #d1d9e0;
+      border-radius: 6px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-x: auto;
+      max-height: 32rem;
+      overflow-y: auto;
+    }
+
+    .skill-list {
+      flex: 0 0 340px;
+      min-width: 0;
+    }
+
     .filter {
       width: 100%;
       padding: 0.5rem 0.75rem;
@@ -106,46 +165,13 @@
       border: 1px solid #d1d9e0;
       border-radius: 6px;
       margin-bottom: 0.5rem;
-    }
-
-    .skill-card summary {
       padding: 0.75rem 1rem;
       cursor: pointer;
       font-size: 0.875rem;
-      list-style: none;
     }
 
-    .skill-card summary::before {
-      content: "▸ ";
-      color: #6e7781;
-    }
-
-    .skill-card[open] summary::before { content: "▾ "; }
-
-    .skill-card summary:hover { background: #f6f8fa; }
-
-    .skill-meta {
-      padding: 0.5rem 1rem;
-      font-size: 0.8125rem;
-      border-top: 1px solid #d1d9e0;
-    }
-
-    .skill-meta a { color: #0969da; text-decoration: none; word-break: break-all; }
-    .skill-meta a:hover { text-decoration: underline; }
-    .copies { color: #6e7781; }
-
-    .skill-body {
-      padding: 0.75rem 1rem;
-      font-size: 0.8125rem;
-      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-      background: #f6f8fa;
-      border-top: 1px solid #d1d9e0;
-      white-space: pre-wrap;
-      word-break: break-word;
-      overflow-x: auto;
-      max-height: 24rem;
-      overflow-y: auto;
-    }
+    .skill-card:hover { background: #f6f8fa; }
+    .skill-card.selected { border-color: #0969da; background: #ddf4ff; }
   </style>
 </head>
 <body>
@@ -156,8 +182,13 @@
       <button type="submit">Scan</button>
     </form>
     <div id="status" class="status"></div>
-    <input id="filter" type="text" class="filter" placeholder="Filter skills…" hidden>
-    <div id="results"></div>
+    <div class="split-layout">
+      <div id="detail-panel" class="detail-panel" hidden></div>
+      <div class="skill-list">
+        <input id="filter" type="text" class="filter" placeholder="Filter skills…" hidden>
+        <div id="results"></div>
+      </div>
+    </div>
   </div>
   <script type="module" src="web.js"></script>
 </body>

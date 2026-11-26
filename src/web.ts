@@ -1,4 +1,4 @@
-import { createBrowserBackend, type WebOwnerResult, type WebScanResult } from './browser.ts';
+import { createBrowserBackend, type WebOwnerResult, type WebScanResult, type WebSkill } from './browser.ts';
 
 const backend = createBrowserBackend();
 
@@ -7,6 +7,7 @@ const input = document.getElementById('repo-url') as HTMLInputElement;
 const filter = document.getElementById('filter') as HTMLInputElement;
 const status = document.getElementById('status') as HTMLElement;
 const results = document.getElementById('results') as HTMLElement;
+const detailPanel = document.getElementById('detail-panel') as HTMLElement;
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -16,6 +17,8 @@ form.addEventListener('submit', async (e) => {
   status.textContent = 'Scanning…';
   status.className = 'status loading';
   results.innerHTML = '';
+  detailPanel.innerHTML = '';
+  detailPanel.hidden = true;
   filter.value = '';
   filter.hidden = true;
 
@@ -38,7 +41,6 @@ filter.addEventListener('input', () => {
     const description = card.dataset.description ?? '';
     card.hidden = !!query && !name.includes(query) && !description.includes(query);
   }
-  // An owner's scan: a repository without a matching skill is hidden with its cards.
   const groups = results.querySelectorAll('.repo-group') as NodeListOf<HTMLElement>;
   for (const group of groups) {
     const groupCards = [...(group.querySelectorAll('.skill-card') as NodeListOf<HTMLElement>)];
@@ -51,7 +53,6 @@ function render(result: WebScanResult | WebOwnerResult) {
   if (renderRepository(results, result, 'h2') > 0) filter.hidden = false;
 }
 
-/** The owner, then each of its repositories with skills, as a group the filter can hide. */
 function renderOwner(result: WebOwnerResult) {
   const repositories = result.repositories.length;
   const skills = result.repositories.reduce((sum, repository) => sum + repository.skills.length, 0);
@@ -80,7 +81,6 @@ function renderOwner(result: WebOwnerResult) {
   if (skills > 0) filter.hidden = false;
 }
 
-/** One repository's header, warnings and skill cards; returns how many skills it has. */
 function renderRepository(container: HTMLElement, result: WebScanResult, heading: 'h2' | 'h3'): number {
   const header = document.createElement('div');
   header.className = 'repo-header';
@@ -101,33 +101,52 @@ function renderRepository(container: HTMLElement, result: WebScanResult, heading
   const list = document.createElement('div');
   list.className = 'skills';
   for (const skill of result.skills) {
-    const card = document.createElement('details') as HTMLDetailsElement;
+    const card = document.createElement('div');
     card.className = 'skill-card';
     card.dataset.name = skill.name.toLowerCase();
     card.dataset.description = (skill.description ?? '').toLowerCase();
-    const summary = document.createElement('summary');
-    summary.innerHTML = `<strong>${esc(skill.name)}</strong>${skill.description ? ` — ${esc(skill.description)}` : ''}`;
-    card.appendChild(summary);
-
-    const meta = document.createElement('div');
-    meta.className = 'skill-meta';
-    meta.innerHTML = `<a href="${esc(skill.link)}" target="_blank" rel="noopener">${esc(skill.path)}</a>`;
-    if (skill.copies.length > 0) {
-      meta.innerHTML += `<br><span class="copies">also in ${skill.copies.map(esc).join(', ')}</span>`;
-    }
-    card.appendChild(meta);
-
-    if (skill.body) {
-      const body = document.createElement('pre');
-      body.className = 'skill-body';
-      body.textContent = skill.body;
-      card.appendChild(body);
-    }
-
+    card.innerHTML = `<strong>${esc(skill.name)}</strong>${skill.description ? ` — ${esc(skill.description)}` : ''}`;
+    card.addEventListener('click', () => selectSkill(card, skill));
     list.appendChild(card);
   }
   container.appendChild(list);
   return skills;
+}
+
+function selectSkill(card: HTMLElement, skill: WebSkill) {
+  const previous = results.querySelector('.skill-card.selected') as HTMLElement | null;
+  if (previous) previous.className = 'skill-card';
+  card.className = 'skill-card selected';
+
+  detailPanel.hidden = false;
+  detailPanel.innerHTML = '';
+
+  const name = document.createElement('div');
+  name.className = 'detail-name';
+  name.textContent = skill.name;
+  detailPanel.appendChild(name);
+
+  if (skill.description) {
+    const desc = document.createElement('div');
+    desc.className = 'detail-description';
+    desc.textContent = skill.description;
+    detailPanel.appendChild(desc);
+  }
+
+  const meta = document.createElement('div');
+  meta.className = 'detail-meta';
+  meta.innerHTML = `<a href="${esc(skill.link)}" target="_blank" rel="noopener">${esc(skill.path)}</a>`;
+  if (skill.copies.length > 0) {
+    meta.innerHTML += `<br><span class="copies">also in ${skill.copies.map(esc).join(', ')}</span>`;
+  }
+  detailPanel.appendChild(meta);
+
+  if (skill.body) {
+    const body = document.createElement('pre');
+    body.className = 'detail-body';
+    body.textContent = skill.body;
+    detailPanel.appendChild(body);
+  }
 }
 
 function renderWarnings(container: HTMLElement, warnings: string[]) {

@@ -6669,6 +6669,7 @@ var input = document.getElementById("repo-url");
 var filter = document.getElementById("filter");
 var status = document.getElementById("status");
 var results = document.getElementById("results");
+var detailPanel = document.getElementById("detail-panel");
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   const url = input.value.trim();
@@ -6676,6 +6677,8 @@ form.addEventListener("submit", async (e) => {
   status.textContent = "Scanning\u2026";
   status.className = "status loading";
   results.innerHTML = "";
+  detailPanel.innerHTML = "";
+  detailPanel.hidden = true;
   filter.value = "";
   filter.hidden = true;
   try {
@@ -6749,30 +6752,46 @@ function renderRepository(container, result, heading) {
   const list = document.createElement("div");
   list.className = "skills";
   for (const skill of result.skills) {
-    const card = document.createElement("details");
+    const card = document.createElement("div");
     card.className = "skill-card";
     card.dataset.name = skill.name.toLowerCase();
     card.dataset.description = (skill.description ?? "").toLowerCase();
-    const summary = document.createElement("summary");
-    summary.innerHTML = `<strong>${esc(skill.name)}</strong>${skill.description ? ` \u2014 ${esc(skill.description)}` : ""}`;
-    card.appendChild(summary);
-    const meta = document.createElement("div");
-    meta.className = "skill-meta";
-    meta.innerHTML = `<a href="${esc(skill.link)}" target="_blank" rel="noopener">${esc(skill.path)}</a>`;
-    if (skill.copies.length > 0) {
-      meta.innerHTML += `<br><span class="copies">also in ${skill.copies.map(esc).join(", ")}</span>`;
-    }
-    card.appendChild(meta);
-    if (skill.body) {
-      const body = document.createElement("pre");
-      body.className = "skill-body";
-      body.textContent = skill.body;
-      card.appendChild(body);
-    }
+    card.innerHTML = `<strong>${esc(skill.name)}</strong>${skill.description ? ` \u2014 ${esc(skill.description)}` : ""}`;
+    card.addEventListener("click", () => selectSkill(card, skill));
     list.appendChild(card);
   }
   container.appendChild(list);
   return skills;
+}
+function selectSkill(card, skill) {
+  const previous = results.querySelector(".skill-card.selected");
+  if (previous) previous.className = "skill-card";
+  card.className = "skill-card selected";
+  detailPanel.hidden = false;
+  detailPanel.innerHTML = "";
+  const name = document.createElement("div");
+  name.className = "detail-name";
+  name.textContent = skill.name;
+  detailPanel.appendChild(name);
+  if (skill.description) {
+    const desc = document.createElement("div");
+    desc.className = "detail-description";
+    desc.textContent = skill.description;
+    detailPanel.appendChild(desc);
+  }
+  const meta = document.createElement("div");
+  meta.className = "detail-meta";
+  meta.innerHTML = `<a href="${esc(skill.link)}" target="_blank" rel="noopener">${esc(skill.path)}</a>`;
+  if (skill.copies.length > 0) {
+    meta.innerHTML += `<br><span class="copies">also in ${skill.copies.map(esc).join(", ")}</span>`;
+  }
+  detailPanel.appendChild(meta);
+  if (skill.body) {
+    const body = document.createElement("pre");
+    body.className = "detail-body";
+    body.textContent = skill.body;
+    detailPanel.appendChild(body);
+  }
 }
 function renderWarnings(container, warnings) {
   if (warnings.length === 0) return;
