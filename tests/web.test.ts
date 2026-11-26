@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { createContext, Script } from 'node:vm';
 import { createBrowserBackend } from '../src/browser.ts';
 import { browserCommand, createWebServer } from '../src/serve.ts';
+import type { Fetch } from '../src/core/github.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
 import { recorded, EXAMPLE_COMMIT } from './helpers.ts';
 
@@ -195,9 +196,9 @@ test('run catches errors and returns them as text', async () => {
 // --- serve: static file server ---
 
 const WEB = fileURLToPath(new URL('../web', import.meta.url));
-function startServer(): Promise<{ server: Server; port: number }> {
+function startServer(options: Parameters<typeof createWebServer>[0] = {}): Promise<{ server: Server; port: number }> {
   return new Promise((resolve) => {
-    const server = createWebServer();
+    const server = createWebServer(options);
     server.listen(0, '127.0.0.1', () => {
       const addr = server.address();
       resolve({ server, port: typeof addr === 'object' && addr ? addr.port : 0 });
@@ -206,9 +207,9 @@ function startServer(): Promise<{ server: Server; port: number }> {
 }
 
 /** A request with the path sent as is: fetch would normalize the `..` away. */
-function rawGet(port: number, path: string): Promise<{ status: number; body: string }> {
+function rawGet(port: number, path: string, headers: Record<string, string> = {}): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
-    get({ host: '127.0.0.1', port, path }, (res) => {
+    get({ host: '127.0.0.1', port, path, headers }, (res) => {
       let body = '';
       res.on('data', (chunk) => (body += chunk));
       res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
@@ -356,16 +357,17 @@ test('index.html loads web.js as a module, as esbuild bundles it (--format=esm)'
   assert.match(pkg.scripts['build:web'], /--format=esm/);
 });
 
+const LIMITED: Recording = {
+  'https://api.github.com/repos/JetBrains/kotlin': { status: 403, body: { message: 'API rate limit exceeded for 192.0.2.1.' } },
+};
+
 test('page: pressing Scan shows "Scanning…", then the error GitHub gave (issue #5)', async () => {
-  const limited: Recording = {
-    'https://api.github.com/repos/JetBrains/kotlin': { status: 403, body: { message: 'API rate limit exceeded for 192.0.2.1.' } },
-  };
-  const page = await openPage(replay(limited) as typeof fetch);
+  const page = await openPage(replay(LIMITED) as typeof fetch);
   await page.scan('https://github.com/JetBrains/kotlin', () => {
     assert.equal(page.status.textContent, 'Scanning…');
     assert.equal(page.status.className, 'status loading');
   });
-  assert.equal(page.status.textContent, 'GitHub rate limit reached; set GITHUB_TOKEN');
+  assert.equal(page.status.textContent, WEB_RATE_LIMIT);
   assert.equal(page.status.className, 'status error');
 });
 
@@ -485,6 +487,119 @@ test('page: filter is reset on new scan', async () => {
 
   await page.scan('https://github.com/JetBrains/multi');
   assert.equal(page.filter.value, '', 'filter value is cleared on new scan');
+});
+
+// --- GITHUB_TOKEN: the server's token, used for the page's GitHub requests (issue #10) ---
+
+/** What the page says when GitHub's rate limit is reached and the server has no token. */
+const WEB_RATE_LIMIT = 'GitHub rate limit reached; start npm run serve with GITHUB_TOKEN set';
+
+/** JetBrains/example as GitHub answers it with a token: through code search, not the tree. */
+const EXAMPLE_SEARCH: Recording = {
+  'https://api.github.com/repos/JetBrains/example': EXAMPLE['https://api.github.com/repos/JetBrains/example'],
+  'https://api.github.com/repos/JetBrains/example/commits/main': EXAMPLE['https://api.github.com/repos/JetBrains/example/commits/main'],
+  'https://api.github.com/search/code?q=filename:SKILL.md+repo:JetBrains/example&per_page=100&page=1': {
+    status: 200,
+    body: { total_count: 1, items: [{ path: '.claude/skills/commits/SKILL.md' }] },
+  },
+  [`https://raw.githubusercontent.com/JetBrains/example/${EXAMPLE_COMMIT}/.claude/skills/commits/SKILL.md`]: {
+    status: 200,
+    body: SKILL_CONTENT,
+  },
+};
+
+/** GitHub as the server sees it: answers from a recording, and keeps the Authorization each request carried. */
+function github(recording: Recording) {
+  const requests: { url: string; authorization?: string }[] = [];
+  const answer = replay(recording);
+  const fetch: Fetch = (url, init) => {
+    requests.push({ url, authorization: init?.headers?.Authorization });
+    return answer(url, init);
+  };
+  return { fetch, requests };
+}
+
+/** The page's fetch when the server served it: relative URLs go to that server. */
+function servedFrom(port: number): typeof fetch {
+  return ((url: string, init?: RequestInit) => fetch(new URL(url, `http://localhost:${port}`), init)) as typeof fetch;
+}
+
+test('page: with GITHUB_TOKEN set for the server, Scan reaches GitHub with the token, not the rate limit (issue #10)', async (t) => {
+  const upstream = github(EXAMPLE_SEARCH);
+  const { server, port } = await startServer({ token: 'secret-token', fetch: upstream.fetch });
+  t.after(() => server.close());
+  const page = await openPage(servedFrom(port));
+  await page.scan('https://github.com/JetBrains/example');
+  assert.equal(page.status.textContent, '');
+  assert.match(page.results.textContent, /JetBrains\/example/);
+  assert.match(page.results.textContent, /commits — Write commit messages/);
+  const api = upstream.requests.filter((r) => r.url.startsWith('https://api.github.com/'));
+  assert.ok(api.length >= 3, 'the API requests went through the server');
+  for (const request of api) assert.equal(request.authorization, 'Bearer secret-token', request.url);
+  assert.ok(upstream.requests.some((r) => r.url.includes('/search/code?')), 'with a token, skills are found through code search');
+});
+
+test('page: rate limit with the server\'s token → try again later, not "set GITHUB_TOKEN"', async (t) => {
+  const { server, port } = await startServer({ token: 'secret-token', fetch: github(LIMITED).fetch });
+  t.after(() => server.close());
+  const page = await openPage(servedFrom(port));
+  await page.scan('https://github.com/JetBrains/kotlin');
+  assert.equal(page.status.textContent, 'GitHub rate limit reached; try again in a minute');
+});
+
+test('page: rate limit without a token → says where to set GITHUB_TOKEN: for the server', async (t) => {
+  const upstream = github(LIMITED);
+  const { server, port } = await startServer({ fetch: upstream.fetch });
+  t.after(() => server.close());
+  const page = await openPage(servedFrom(port));
+  await page.scan('https://github.com/JetBrains/kotlin');
+  assert.equal(page.status.textContent, WEB_RATE_LIMIT);
+  assert.deepEqual(upstream.requests, [{ url: 'https://api.github.com/repos/JetBrains/kotlin', authorization: undefined }]);
+});
+
+test('serve: /api/config tells whether the server has a token, never the token', async (t) => {
+  for (const token of ['secret-token', undefined]) {
+    const { server, port } = await startServer({ token });
+    t.after(() => server.close());
+    const res = await fetch(`http://localhost:${port}/api/config`);
+    assert.equal(res.status, 200);
+    const body = await res.text();
+    assert.deepEqual(JSON.parse(body), { token: Boolean(token) });
+    assert.doesNotMatch(body, /secret/);
+  }
+});
+
+test('serve: /api/github sends the token to api.github.com only, and reaches nothing but GitHub', async (t) => {
+  const upstream = github(EXAMPLE_SEARCH);
+  const { server, port } = await startServer({ token: 'secret-token', fetch: upstream.fetch });
+  t.after(() => server.close());
+  const proxy = (url: string) => rawGet(port, `/api/github?url=${encodeURIComponent(url)}`, { 'X-Skill-Atlas': '1' });
+
+  const raw = `https://raw.githubusercontent.com/JetBrains/example/${EXAMPLE_COMMIT}/.claude/skills/commits/SKILL.md`;
+  assert.deepEqual(await proxy(raw), { status: 200, body: SKILL_CONTENT });
+  assert.deepEqual(upstream.requests, [{ url: raw, authorization: undefined }], 'no token for raw files, as in the CLI');
+
+  for (const url of ['https://example.com/', 'http://api.github.com/repos/JetBrains/example', 'https://api.github.com.example.com/x', 'not a url']) {
+    assert.equal((await proxy(url)).status, 400, url);
+  }
+  assert.equal(upstream.requests.length, 1, 'nothing else was fetched');
+});
+
+test('serve: /api/github refuses requests another site could make (no X-Skill-Atlas header, or a foreign Host)', async (t) => {
+  const upstream = github(EXAMPLE_SEARCH);
+  const { server, port } = await startServer({ token: 'secret-token', fetch: upstream.fetch });
+  t.after(() => server.close());
+  const path = `/api/github?url=${encodeURIComponent('https://api.github.com/repos/JetBrains/example')}`;
+  assert.equal((await rawGet(port, path)).status, 403, 'a cross-site GET carries no custom header');
+  assert.equal((await rawGet(port, path, { 'X-Skill-Atlas': '1', Host: 'evil.example' })).status, 403, 'DNS rebinding');
+  assert.equal(upstream.requests.length, 0);
+  assert.equal((await rawGet(port, path, { 'X-Skill-Atlas': '1', Host: `127.0.0.1:${port}` })).status, 200);
+});
+
+test('browser backend: without the server (no /api/config), it asks GitHub directly, as before', async () => {
+  const result = await backend(EXAMPLE).scan('https://github.com/JetBrains/example');
+  assert.equal(result.skills.length, 1);
+  await assert.rejects(backend(LIMITED).scan('https://github.com/JetBrains/kotlin'), { message: WEB_RATE_LIMIT });
 });
 
 // --- IntelliJ IDEA run configuration ---

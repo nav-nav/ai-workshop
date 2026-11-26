@@ -6393,7 +6393,7 @@ async function openGitHub(input2, options) {
   const id = info.full_name;
   const { sha } = await github.json(`${API}/repos/${id}/commits/${encodePath(info.default_branch)}`);
   const warnings = [];
-  const paths = options.token ? await searchPaths(github, id) : await treePaths(github, id, sha, warnings);
+  const paths = options.token || options.authenticated ? await searchPaths(github, id) : await treePaths(github, id, sha, warnings);
   const [organization, repo] = id.split("/");
   return {
     repository: { id, organization, name: repo, url: `https://github.com/${id}`, commit: sha },
@@ -6439,7 +6439,7 @@ async function directory(github, id, sha, path) {
 function files(tree) {
   return tree.tree.filter((item) => item.type === "blob" && item.mode !== "120000").map((item) => item.path);
 }
-function client({ fetch: fetch2, token }) {
+function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = "set GITHUB_TOKEN" }) {
   const headers = { Accept: "application/vnd.github+json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   const answers = /* @__PURE__ */ new Map();
@@ -6458,7 +6458,7 @@ function client({ fetch: fetch2, token }) {
     const text = typeof message === "string" ? message : "";
     if (response.status === 404) throw new AtlasError(notFound);
     if ((response.status === 403 || response.status === 429) && /rate limit/i.test(text)) {
-      throw new AtlasError(`GitHub rate limit reached; ${token ? "try again in a minute" : "set GITHUB_TOKEN"}`);
+      throw new AtlasError(`GitHub rate limit reached; ${token || authenticated ? "try again in a minute" : rateLimitAdvice}`);
     }
     if (response.status === 401) throw new AtlasError("GitHub rejected the token in GITHUB_TOKEN");
     throw new AtlasError(`GitHub answered ${response.status} for ${url}${text && `: ${text}`}`);
@@ -6487,9 +6487,18 @@ function describe(error) {
 }
 
 // src/browser.ts
+var SERVER = {
+  /** `{ token: boolean }`: whether the server has a GITHUB_TOKEN. Never the token. */
+  config: "/api/config",
+  /** `?url=<GitHub URL>`: GitHub's answer, with the server's token for api.github.com. */
+  github: "/api/github",
+  /** Required on `github`, so that another site cannot make the request from a browser. */
+  header: "X-Skill-Atlas"
+};
+var RATE_LIMIT_ADVICE = "start npm run serve with GITHUB_TOKEN set";
 function createBrowserBackend(options = {}) {
   const live = options.fetch ?? ((url, init) => fetch(url, init));
-  const open = (input2) => openGitHub(input2, { fetch: live });
+  const open = async (input2) => openGitHub(input2, await connect(live));
   return {
     /** Runs a typed command line, such as `skill-atlas scan <URL>`, and returns what it printed. */
     async run(commandLine) {
@@ -6515,6 +6524,23 @@ function createBrowserBackend(options = {}) {
       }));
       return { repository: result.repository, skills, warnings: result.warnings };
     }
+  };
+}
+async function connect(live) {
+  let token;
+  try {
+    const response = await live(SERVER.config);
+    if (!response.ok) throw new Error(`${SERVER.config} answered ${response.status}`);
+    token = (await response.json()).token === true;
+  } catch {
+    return { fetch: live, rateLimitAdvice: RATE_LIMIT_ADVICE };
+  }
+  return {
+    fetch: (url, init) => live(`${SERVER.github}?url=${encodeURIComponent(url)}`, {
+      headers: { ...init?.headers, [SERVER.header]: "1" }
+    }),
+    authenticated: token,
+    rateLimitAdvice: RATE_LIMIT_ADVICE
   };
 }
 function words(commandLine) {
