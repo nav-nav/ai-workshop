@@ -22,6 +22,7 @@ npm run build:web                                  # web/web.js from the current
 node .claude/skills/manual-qa/run.ts                       # all scripts
 node .claude/skills/manual-qa/run.ts --script scan-repository  # one script by name (without .ts)
 node .claude/skills/manual-qa/run.ts --live                # the real GitHub (needs GITHUB_TOKEN)
+node .claude/skills/manual-qa/run.ts --scripts <dir>           # the scripts in another directory
 ```
 
 Without `--live`, GitHub answers from [tests/recordings/](../../../tests/recordings/): only the

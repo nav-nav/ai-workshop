@@ -1,7 +1,8 @@
 // Integration tests for the manual-qa skill: the runner executes QA scripts with pass/fail.
 import assert from 'node:assert/strict';
-import { readdir, stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { execFile } from 'node:child_process';
@@ -53,4 +54,23 @@ test('the runner can run a single script by name', async () => {
   assert.equal(code, 0);
   assert.match(stdout, /1 passed, 0 failed out of 1/);
   assert.match(stdout, /scan-repository/);
+});
+
+test('a failing script is reported as FAIL with its error and the runner exits 1', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'manual-qa-'));
+  try {
+    await writeFile(join(dir, 'always-fails.ts'), `export default {
+  name: 'always-fails',
+  description: 'A script whose expectation never holds',
+  steps: async ({ expect }) => { expect(false, 'boom'); },
+};
+`);
+    const { code, stdout } = await run('--scripts', dir);
+    assert.equal(code, 1, `runner exits 1 when a script fails: ${stdout}`);
+    assert.match(stdout, /FAIL  always-fails/);
+    assert.match(stdout, /Error: boom/);
+    assert.match(stdout, /0 passed, 1 failed out of 1/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
