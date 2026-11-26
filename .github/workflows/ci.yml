@@ -6,6 +6,7 @@ on:
   pull_request:
 permissions:
   contents: read
+  pull-requests: read
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -37,3 +38,20 @@ jobs:
         run: |
           ./skill-atlas help
           ./skill-atlas scan ./fixture
+
+  approval:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check for at least one approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APPROVALS=$(gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/reviews \
+            --jq '[.[] | select(.state == "APPROVED")] | length')
+          echo "Found $APPROVALS approval(s)"
+          if [ "$APPROVALS" -lt 1 ]; then
+            echo "::error::At least one approving review is required before this PR can be merged."
+            exit 1
+          fi
