@@ -41,6 +41,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The manual-qa runner tests in npm test drive a real Chromium; npm ci does not download it.
+      - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
       - run: npm test
       # The stored results in tests/results/, stored again on this commit: any difference in what
