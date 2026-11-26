@@ -22,6 +22,8 @@ export type Skill = {
   commit: string;
   /** The same skill in other agents' folders. */
   copies: string[];
+  /** The Markdown after the front matter. */
+  body?: string;
 };
 
 /**

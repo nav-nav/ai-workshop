@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skill Atlas</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #f6f8fa;
+      color: #1f2328;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 2rem 1rem;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 600;
+      margin-bottom: 1.5rem;
+    }
+
+    .scan-form {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .scan-form input {
+      flex: 1;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.875rem;
+      border: 1px solid #d1d9e0;
+      border-radius: 6px;
+      background: #fff;
+      outline: none;
+    }
+
+    .scan-form input:focus { border-color: #0969da; box-shadow: 0 0 0 3px rgba(9,105,218,0.15); }
+    .scan-form input::placeholder { color: #6e7781; }
+
+    .scan-form button {
+      padding: 0.5rem 1rem;
+      font-size: 0.875rem;
+      font-weight: 500;
+      background: #1f883d;
+      color: #fff;
+      border: 1px solid rgba(27,31,36,0.15);
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .scan-form button:hover { background: #1a7f37; }
+
+    .status { margin-bottom: 1rem; font-size: 0.875rem; }
+    .status.loading { color: #6e7781; }
+    .status.error { color: #d1242f; }
+
+    .repo-header {
+      display: flex;
+      align-items: baseline;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid #d1d9e0;
+    }
+
+    .repo-header h2 { font-size: 1.25rem; font-weight: 600; }
+    .repo-header a { color: #0969da; text-decoration: none; }
+    .repo-header a:hover { text-decoration: underline; }
+    .skill-count { color: #6e7781; font-size: 0.875rem; }
+
+    .warnings { margin-bottom: 1rem; }
+    .warnings p { color: #9a6700; font-size: 0.8125rem; padding: 0.25rem 0; }
+
+    .empty { color: #6e7781; font-style: italic; }
+
+    .skill-card {
+      background: #fff;
+      border: 1px solid #d1d9e0;
+      border-radius: 6px;
+      margin-bottom: 0.5rem;
+    }
+
+    .skill-card summary {
+      padding: 0.75rem 1rem;
+      cursor: pointer;
+      font-size: 0.875rem;
+      list-style: none;
+    }
+
+    .skill-card summary::before {
+      content: "▸ ";
+      color: #6e7781;
+    }
+
+    .skill-card[open] summary::before { content: "▾ "; }
+
+    .skill-card summary:hover { background: #f6f8fa; }
+
+    .skill-meta {
+      padding: 0.5rem 1rem;
+      font-size: 0.8125rem;
+      border-top: 1px solid #d1d9e0;
+    }
+
+    .skill-meta a { color: #0969da; text-decoration: none; word-break: break-all; }
+    .skill-meta a:hover { text-decoration: underline; }
+    .copies { color: #6e7781; }
+
+    .skill-body {
+      padding: 0.75rem 1rem;
+      font-size: 0.8125rem;
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      background: #f6f8fa;
+      border-top: 1px solid #d1d9e0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-x: auto;
+      max-height: 24rem;
+      overflow-y: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Skill Atlas</h1>
+    <form id="scan-form" class="scan-form">
+      <input id="repo-url" type="text" placeholder="https://github.com/owner/repo" autofocus>
+      <button type="submit">Scan</button>
+    </form>
+    <div id="status" class="status"></div>
+    <div id="results"></div>
+  </div>
+  <script src="web.js"></script>
+</body>
+</html>
