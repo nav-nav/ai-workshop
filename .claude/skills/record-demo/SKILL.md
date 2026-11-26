@@ -53,4 +53,5 @@ keeps the partial video; fix the scenario and record again (same `--name` overwr
 ## 4. Check and report
 
 Confirm the file exists and is not empty (`ls -lh demo/`). Report its path. Do not commit it unless
-the user asks.
+the user asks. `demo/` is in `.gitignore`, so to commit a video, add it with
+`git add -f demo/<name>.webm`.
