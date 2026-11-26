@@ -2,12 +2,13 @@
 // SKILL.md bodies. Every spec case in spec/web.md and spec/analysis.md that applies to the web view.
 import assert from 'node:assert/strict';
 import { get, type Server } from 'node:http';
+import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { createBrowserBackend } from '../src/browser.ts';
-import { createWebServer } from '../src/serve.ts';
+import { browserCommand, createWebServer } from '../src/serve.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
 import { recorded, EXAMPLE_COMMIT } from './helpers.ts';
 
@@ -261,4 +262,45 @@ test('index.html has the input field, scan button, and result container', async 
   assert.ok(html.includes('type="submit"'), 'has a submit button');
   assert.ok(html.includes('id="results"'), 'has a results container');
   assert.ok(html.includes('placeholder='), 'input has a placeholder');
+});
+
+// --- IntelliJ IDEA run configuration ---
+
+test('the "Web UI" IDEA run configuration runs an npm script that builds and serves', async () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const xml = await readFile(join(root, '.run', 'Web UI.run.xml'), 'utf8');
+  assert.match(xml, /name="Web UI" type="js\.build_tools\.npm"/);
+  assert.match(xml, /<package-json value="\$PROJECT_DIR\$\/package\.json" \/>/);
+  const script = /<script value="([^"]+)" \/>/.exec(xml)?.[1];
+  assert.equal(script, 'serve');
+  assert.match(xml, /<env name="OPEN" value="1" \/>/);
+  const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+  assert.match(pkg.scripts[script], /build:web.*serve\.ts/);
+});
+
+test('serve: OPEN opens the page with the platform\'s browser command', () => {
+  const url = 'http://localhost:3000';
+  assert.deepEqual(browserCommand(url, 'darwin'), ['open', [url]]);
+  assert.deepEqual(browserCommand(url, 'linux'), ['xdg-open', [url]]);
+  assert.deepEqual(browserCommand(url, 'win32'), ['cmd', ['/c', 'start', '', url]]);
+});
+
+test('serve: `node src/serve.ts` keeps serving until it is stopped', async (t) => {
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../src/serve.ts', import.meta.url))], {
+    env: { ...process.env, PORT: '0', OPEN: '' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  t.after(() => child.kill());
+  const url = await new Promise<string>((resolve, reject) => {
+    child.on('exit', (code) => reject(new Error(`serve exited with ${code} before listening`)));
+    child.stdout.setEncoding('utf8').on('data', (text: string) => {
+      const match = /http:\/\/localhost:\d+/.exec(text);
+      if (match) resolve(match[0]);
+    });
+  });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(child.exitCode, null, 'still running');
+  const status = await new Promise<number | undefined>((resolve, reject) =>
+    get(url, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject));
+  assert.equal(status, 200);
 });
