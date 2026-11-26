@@ -355,13 +355,18 @@ test('page: pressing Scan shows the repository and its skills', async () => {
 
 // --- IntelliJ IDEA run configuration ---
 
-test('the "Web UI" IDEA run configuration runs an npm script that builds and serves', async () => {
+test('the "Web UI" IDEA run configuration rebuilds before launch, then runs an npm script that builds and serves', async () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const xml = await readFile(join(root, '.run', 'Web UI.run.xml'), 'utf8');
   assert.match(xml, /name="Web UI" type="js\.build_tools\.npm"/);
   assert.match(xml, /<package-json value="\$PROJECT_DIR\$\/package\.json" \/>/);
-  const script = /<script value="([^"]+)" \/>/.exec(xml)?.[1];
+  const script = /<scripts>\s*<script value="([^"]+)" \/>/.exec(xml)?.[1];
   assert.equal(script, 'serve');
+  // Before launch: rebuild the bundle, so the page never runs a stale web/web.js.
+  const beforeRun = /<option name="NpmBeforeRunTask" enabled="true">([\s\S]*?)<\/option>/.exec(xml)?.[1];
+  assert.ok(beforeRun, 'an enabled npm "Before launch" task');
+  assert.match(beforeRun, /<package-json value="\$PROJECT_DIR\$\/package\.json" \/>/);
+  assert.match(beforeRun, /<script value="build:web" \/>/);
   assert.match(xml, /<env name="OPEN" value="1" \/>/);
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   assert.match(pkg.scripts[script], /build:web.*serve\.ts/);

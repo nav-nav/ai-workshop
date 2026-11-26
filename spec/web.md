@@ -14,4 +14,4 @@ It listens on `127.0.0.1` only (`HOST` and `PORT` override). It keeps serving un
 ## Commands
 - `npm run build:web`: bundle for the browser
 - `npm run serve`: build and start the server
-- IntelliJ IDEA: the shared **Web UI** run configuration (`.run/Web UI.run.xml`) runs `npm run serve` with `OPEN=1`, so the page opens in the browser
+- IntelliJ IDEA: the shared **Web UI** run configuration (`.run/Web UI.run.xml`) rebuilds the bundle first (a *Before launch* `npm run build:web`), then runs `npm run serve` with `OPEN=1`, so the page opens in the browser with the current code
