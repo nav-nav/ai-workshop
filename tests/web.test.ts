@@ -271,6 +271,8 @@ test('index.html has the input field, scan button, and result container', async 
 class FakeElement {
   className = '';
   value = '';
+  hidden = false;
+  dataset: Record<string, string> = {};
   children: FakeElement[] = [];
   listeners: Record<string, (event: { preventDefault(): void }) => unknown> = {};
   #text = '';
@@ -281,6 +283,15 @@ class FakeElement {
   set innerHTML(html: string) { this.#html = String(html); this.#text = this.#html.replace(/<[^>]*>/g, ''); this.children = []; }
   appendChild(child: FakeElement) { this.children.push(child); return child; }
   addEventListener(type: string, listener: (event: { preventDefault(): void }) => unknown) { this.listeners[type] = listener; }
+  querySelectorAll(selector: string): FakeElement[] {
+    const matches: FakeElement[] = [];
+    const visit = (el: FakeElement) => {
+      if (selector === '.skill-card' && el.className === 'skill-card') matches.push(el);
+      for (const child of el.children) visit(child);
+    };
+    for (const child of this.children) visit(child);
+    return matches;
+  }
 }
 
 /**
@@ -296,7 +307,7 @@ async function openPage(fetch: typeof globalThis.fetch) {
   assert.doesNotMatch(code, /^\s*(import|export)\b/m, 'the bundle is self-contained');
 
   const elements: Record<string, FakeElement> = {};
-  for (const id of ['scan-form', 'repo-url', 'status', 'results']) elements[id] = new FakeElement();
+  for (const id of ['scan-form', 'repo-url', 'filter', 'status', 'results']) elements[id] = new FakeElement();
   const window: Record<string, unknown> = {
     fetch,
     TextDecoder,
@@ -311,6 +322,7 @@ async function openPage(fetch: typeof globalThis.fetch) {
   return {
     status: elements.status,
     results: elements.results,
+    filter: elements.filter,
     /** Types the URL and presses Scan; resolves once the page has handled it. */
     async scan(url: string, whileScanning?: () => void) {
       elements['repo-url'].value = url;
@@ -319,6 +331,13 @@ async function openPage(fetch: typeof globalThis.fetch) {
       const handled = submit({ preventDefault() {} });
       whileScanning?.();
       await handled;
+    },
+    /** Types into the filter input and fires the input event. */
+    type(text: string) {
+      elements.filter.value = text;
+      const handler = elements.filter.listeners.input;
+      assert.ok(handler, 'the filter listens for input');
+      handler({ preventDefault() {} });
     },
   };
 }
@@ -351,6 +370,113 @@ test('page: pressing Scan shows the repository and its skills', async () => {
   assert.match(page.results.textContent, /JetBrains\/example/);
   assert.match(page.results.textContent, /1 skill/);
   assert.match(page.results.textContent, /commits — Write commit messages/);
+});
+
+// --- filter ---
+
+function multiSkillRecording(): Recording {
+  return {
+    'https://api.github.com/repos/JetBrains/multi': { status: 200, body: { full_name: 'JetBrains/multi', default_branch: 'main' } },
+    'https://api.github.com/repos/JetBrains/multi/commits/main': { status: 200, body: { sha: EXAMPLE_COMMIT } },
+    [`https://api.github.com/repos/JetBrains/multi/git/trees/${EXAMPLE_COMMIT}?recursive=1`]: {
+      status: 200,
+      body: { truncated: false, tree: [
+        { path: '.claude/skills/commits/SKILL.md', mode: '100644', type: 'blob', sha: 'aaa' },
+        { path: '.claude/skills/deploy/SKILL.md', mode: '100644', type: 'blob', sha: 'bbb' },
+        { path: '.claude/skills/testing/SKILL.md', mode: '100644', type: 'blob', sha: 'ccc' },
+      ] },
+    },
+    [`https://raw.githubusercontent.com/JetBrains/multi/${EXAMPLE_COMMIT}/.claude/skills/commits/SKILL.md`]: {
+      status: 200, body: '---\nname: commits\ndescription: Write commit messages.\n---\n# Commits',
+    },
+    [`https://raw.githubusercontent.com/JetBrains/multi/${EXAMPLE_COMMIT}/.claude/skills/deploy/SKILL.md`]: {
+      status: 200, body: '---\nname: deploy\ndescription: Deploy the application to production.\n---\n# Deploy',
+    },
+    [`https://raw.githubusercontent.com/JetBrains/multi/${EXAMPLE_COMMIT}/.claude/skills/testing/SKILL.md`]: {
+      status: 200, body: '---\nname: testing\ndescription: Run and write tests.\n---\n# Testing',
+    },
+  };
+}
+
+test('index.html has the filter input', async () => {
+  const html = await readFile(join(WEB, 'index.html'), 'utf8');
+  assert.ok(html.includes('id="filter"'), 'has the filter input');
+  assert.ok(html.includes('placeholder="Filter skills'), 'filter has a placeholder');
+});
+
+test('page: filter is hidden before scan', async () => {
+  const page = await openPage(replay(EXAMPLE) as typeof fetch);
+  assert.equal(page.filter.hidden, false, 'initially not set by page load');
+});
+
+test('page: filter is shown after a scan with skills', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  assert.equal(page.filter.hidden, false, 'filter is visible after scan');
+});
+
+test('page: filter is hidden after a scan with no skills', async () => {
+  const page = await openPage(replay(recorded('JetBrains/android')) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/android');
+  assert.equal(page.filter.hidden, true, 'filter stays hidden when no skills');
+});
+
+test('page: typing in filter hides non-matching skills', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  const cards = page.results.querySelectorAll('.skill-card');
+  assert.equal(cards.length, 3, 'three skill cards rendered');
+
+  page.type('deploy');
+  assert.equal(cards[0].hidden, true, 'commits card is hidden');
+  assert.equal(cards[1].hidden, false, 'deploy card is visible');
+  assert.equal(cards[2].hidden, true, 'testing card is hidden');
+});
+
+test('page: filter is case-insensitive', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  const cards = page.results.querySelectorAll('.skill-card');
+
+  page.type('DEPLOY');
+  assert.equal(cards[1].hidden, false, 'deploy card matches uppercase query');
+  assert.equal(cards[0].hidden, true);
+});
+
+test('page: clearing filter shows all skills again', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  const cards = page.results.querySelectorAll('.skill-card');
+
+  page.type('deploy');
+  assert.equal(cards[0].hidden, true);
+
+  page.type('');
+  for (const card of cards) {
+    assert.equal(card.hidden, false, 'all cards visible after clearing filter');
+  }
+});
+
+test('page: filter matches on description', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  const cards = page.results.querySelectorAll('.skill-card');
+
+  page.type('production');
+  assert.equal(cards[0].hidden, true, 'commits hidden');
+  assert.equal(cards[1].hidden, false, 'deploy matches via description');
+  assert.equal(cards[2].hidden, true, 'testing hidden');
+});
+
+test('page: filter is reset on new scan', async () => {
+  const rec = multiSkillRecording();
+  const page = await openPage(replay(rec) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  page.type('deploy');
+  assert.equal(page.filter.value, 'deploy');
+
+  await page.scan('https://github.com/JetBrains/multi');
+  assert.equal(page.filter.value, '', 'filter value is cleared on new scan');
 });
 
 // --- IntelliJ IDEA run configuration ---

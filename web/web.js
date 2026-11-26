@@ -6528,6 +6528,7 @@ function words(commandLine) {
 var backend = createBrowserBackend();
 var form = document.getElementById("scan-form");
 var input = document.getElementById("repo-url");
+var filter = document.getElementById("filter");
 var status = document.getElementById("status");
 var results = document.getElementById("results");
 form.addEventListener("submit", async (e) => {
@@ -6537,6 +6538,8 @@ form.addEventListener("submit", async (e) => {
   status.textContent = "Scanning\u2026";
   status.className = "status loading";
   results.innerHTML = "";
+  filter.value = "";
+  filter.hidden = true;
   try {
     const result = await backend.scan(url);
     status.textContent = "";
@@ -6545,6 +6548,15 @@ form.addEventListener("submit", async (e) => {
   } catch (error) {
     status.textContent = error instanceof Error ? error.message : String(error);
     status.className = "status error";
+  }
+});
+filter.addEventListener("input", () => {
+  const query = filter.value.toLowerCase();
+  const cards = results.querySelectorAll(".skill-card");
+  for (const card of cards) {
+    const name = card.dataset.name ?? "";
+    const description = card.dataset.description ?? "";
+    card.hidden = !!query && !name.includes(query) && !description.includes(query);
   }
 });
 function render(result) {
@@ -6571,11 +6583,14 @@ function render(result) {
     results.appendChild(empty);
     return;
   }
+  filter.hidden = false;
   const list = document.createElement("div");
   list.className = "skills";
   for (const skill of result.skills) {
     const card = document.createElement("details");
     card.className = "skill-card";
+    card.dataset.name = skill.name.toLowerCase();
+    card.dataset.description = (skill.description ?? "").toLowerCase();
     const summary = document.createElement("summary");
     summary.innerHTML = `<strong>${esc(skill.name)}</strong>${skill.description ? ` \u2014 ${esc(skill.description)}` : ""}`;
     card.appendChild(summary);
