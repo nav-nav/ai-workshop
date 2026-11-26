@@ -1,6 +1,10 @@
 # The approval gate for pull requests: at least one approving review, and no reviewer whose latest
 # review requests changes. It lives apart from ci.yml so that submitting or dismissing a review
 # recomputes it without re-running the tests.
+#
+# GitHub keeps the check from each event apart: the run on `pull_request` (red when the PR is opened
+# before anyone approves) is not replaced by the later run on `pull_request_review`. So a review also
+# re-runs the latest `pull_request` run on the head commit, and both checks agree.
 name: Approval
 on:
   pull_request:
@@ -9,8 +13,10 @@ on:
     types: [submitted, dismissed]
 permissions:
   pull-requests: read
+  actions: write # to re-run the `pull_request` run after a review
 concurrency:
-  group: approval-${{ github.event.pull_request.number }}
+  # Per event, so the `pull_request` run re-run below does not cancel the review run that started it.
+  group: approval-${{ github.event_name }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
   approval:
@@ -40,3 +46,20 @@ jobs:
             echo "::error::At least one approving review is required before this PR can be merged."
             exit 1
           fi
+      - name: Re-run the check from the pull_request event
+        if: always() && github.event_name == 'pull_request_review'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          RUN=$(gh run list --repo "$REPO" --workflow approval.yml --event pull_request --commit "$SHA" \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$RUN" ]; then
+            echo "No pull_request run of this workflow on $SHA"
+            exit 0
+          fi
+          # A run can only be re-run once it has finished.
+          gh run watch "$RUN" --repo "$REPO" > /dev/null || true
+          gh run rerun "$RUN" --repo "$REPO"
+          echo "Re-ran run $RUN"
