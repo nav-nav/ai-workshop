@@ -6330,7 +6330,8 @@ async function readSkill(source, file) {
     name: parsed.name ?? file.name,
     description: parsed.description,
     commit: source.repository.commit,
-    copies: file.copies
+    copies: file.copies,
+    body: parsed.body
   };
   return { skill, warning: parsed.warning && `${file.path}: ${parsed.warning}` };
 }
@@ -6503,22 +6504,15 @@ function createBrowserBackend(options = {}) {
     },
     /** Scans a GitHub URL and returns structured results with SKILL.md bodies. */
     async scan(url) {
-      const source = await open(url);
-      const result = await scan(source);
-      const skills = await Promise.all(
-        result.skills.map(async (skill) => {
-          const bytes = await source.read(skill.path);
-          const parsed = bytes ? parseSkill(new TextDecoder().decode(bytes)) : { body: "", description: "" };
-          return {
-            name: skill.name,
-            description: skill.description,
-            link: skillLink(result.repository, skill),
-            path: skill.path,
-            copies: skill.copies,
-            body: parsed.body
-          };
-        })
-      );
+      const result = await scan(await open(url));
+      const skills = result.skills.map((skill) => ({
+        name: skill.name,
+        description: skill.description,
+        link: skillLink(result.repository, skill),
+        path: skill.path,
+        copies: skill.copies,
+        body: skill.body ?? ""
+      }));
       return { repository: result.repository, skills, warnings: result.warnings };
     }
   };
