@@ -13,7 +13,7 @@ build-tools-bump-gradle-api — Bumps the Gradle API version that Kotlin Gradle 
 …
 ```
 
-Set `GITHUB_TOKEN` for a higher GitHub rate limit. `npm test` runs the tests; `npm run record` records
+Set `GITHUB_TOKEN` for a higher GitHub rate limit, for the CLI and for `npm run serve` (the web view). `npm test` runs the tests; `npm run record` records
 again what GitHub answers for the repositories they scan end to end ([tests/recordings/](tests/recordings/)),
 and `npm run results` stores again what the CLI prints for them ([tests/results/](tests/results/)). CI fails
 when a commit changes what it prints and the stored results were not updated with it.

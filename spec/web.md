@@ -10,9 +10,16 @@ A text field above the skill cards, shown only when skills are found. Typing fil
 `src/web.ts` → bundled by esbuild as an ES module → `web/web.js`, loaded by `web/index.html` with `<script type="module">`.
 As a classic script its top-level names would be the window's: `status` is the legacy `window.status` string, and pressing **Scan** would show nothing — no "Scanning…", no error.
 Pressing **Scan** shows "Scanning…" until GitHub answers, then the skills or the error (for example the rate limit).
-The browser backend (`src/browser.ts`) calls the GitHub API directly from the page.
-`src/serve.ts` serves the static files in `web/` and nothing outside it: a path that resolves outside `web/` (for example `/../package.json`) is a 404.
+The browser backend (`src/browser.ts`) reaches GitHub through the server that served the page; without that server (no `/api/config`), directly from the page, without a token.
+`src/serve.ts` serves the static files in `web/` and nothing outside it, and the two `/api/` paths below: a path that resolves outside `web/` (for example `/../package.json`) is a 404.
 It listens on `127.0.0.1` only (`HOST` and `PORT` override). It keeps serving until it is stopped, also on a Node without `import.meta.main`. With `OPEN` set, it opens the page in the default browser once it listens.
+## GITHUB_TOKEN
+`GITHUB_TOKEN`, optional, set where `npm run serve` runs (for the **Web UI** run configuration: in its environment variables, or the IDE's): a higher GitHub rate limit, and code search, as in the CLI. The page cannot read environment variables, so:
+- `GET /api/config` → `{"token": true | false}`: whether the server has one; *never the token*. The page asks before every scan.
+- `GET /api/github?url=<GitHub URL>` → GitHub's answer, status and body. The server adds `Authorization: Bearer $GITHUB_TOKEN` for `api.github.com`; raw files go without it, as in the CLI.
+  - Only `https://api.github.com/…` and `https://raw.githubusercontent.com/…`; any other URL → 400.
+  - Only with the `X-Skill-Atlas: 1` header and a `Host` that is `localhost` or an IP address → else 403, so another site open in the browser cannot use the token (cross-site requests, DNS rebinding). With `HOST` set beyond `127.0.0.1`, whoever reaches the server can.
+- Rate limit: with the server's token, "GitHub rate limit reached; try again in a minute"; without, "GitHub rate limit reached; start npm run serve with GITHUB_TOKEN set".
 ## Commands
 - `npm run build:web`: bundle for the browser
 - `npm run serve`: build and start the server

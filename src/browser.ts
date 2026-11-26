@@ -1,14 +1,28 @@
-// The browser entry: the same commands, printed into the page, over live GitHub without a
-// token. No Node APIs here.
+// The browser entry: the same commands, printed into the page. GitHub is reached through the
+// server that served the page, which adds its GITHUB_TOKEN (src/serve.ts); without that server,
+// directly and without a token. No Node APIs here.
 import { run } from './commands.ts';
-import { openGitHub, type Fetch } from './core/github.ts';
+import { openGitHub, type Fetch, type GitHubOptions } from './core/github.ts';
 import { skillLink, type Repository } from './core/model.ts';
 import { scan, type ScanResult } from './core/scan.ts';
 
 export type BrowserOptions = {
-  /** Live GitHub; the page's own fetch by default. */
+  /** The page's own fetch by default: the server that served the page, and live GitHub. */
   fetch?: Fetch;
 };
+
+/** What the web server answers the page; src/serve.ts implements it. */
+export const SERVER = {
+  /** `{ token: boolean }`: whether the server has a GITHUB_TOKEN. Never the token. */
+  config: '/api/config',
+  /** `?url=<GitHub URL>`: GitHub's answer, with the server's token for api.github.com. */
+  github: '/api/github',
+  /** Required on `github`, so that another site cannot make the request from a browser. */
+  header: 'X-Skill-Atlas',
+} as const;
+
+/** The page cannot read environment variables; the server that serves it can. */
+const RATE_LIMIT_ADVICE = 'start npm run serve with GITHUB_TOKEN set';
 
 export type WebSkill = {
   name: string;
@@ -27,7 +41,8 @@ export type WebScanResult = {
 
 export function createBrowserBackend(options: BrowserOptions = {}) {
   const live = options.fetch ?? ((url, init) => fetch(url, init));
-  const open = (input: string) => openGitHub(input, { fetch: live });
+  // Asked on every scan, so a server restarted with a token is used without reloading the page.
+  const open = async (input: string) => openGitHub(input, await connect(live));
 
   return {
     /** Runs a typed command line, such as `skill-atlas scan <URL>`, and returns what it printed. */
@@ -55,6 +70,25 @@ export function createBrowserBackend(options: BrowserOptions = {}) {
       }));
       return { repository: result.repository, skills, warnings: result.warnings };
     },
+  };
+}
+
+/** Through the server that served the page, if there is one; otherwise straight to GitHub. */
+async function connect(live: Fetch): Promise<GitHubOptions> {
+  let token: boolean;
+  try {
+    const response = await live(SERVER.config);
+    if (!response.ok) throw new Error(`${SERVER.config} answered ${response.status}`);
+    token = ((await response.json()) as { token?: unknown }).token === true;
+  } catch {
+    return { fetch: live, rateLimitAdvice: RATE_LIMIT_ADVICE };
+  }
+  return {
+    fetch: (url, init) => live(`${SERVER.github}?url=${encodeURIComponent(url)}`, {
+      headers: { ...init?.headers, [SERVER.header]: '1' },
+    }),
+    authenticated: token,
+    rateLimitAdvice: RATE_LIMIT_ADVICE,
   };
 }
 
