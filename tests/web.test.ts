@@ -307,7 +307,14 @@ async function openPage(fetch: typeof globalThis.fetch) {
   assert.doesNotMatch(code, /^\s*(import|export)\b/m, 'the bundle is self-contained');
 
   const elements: Record<string, FakeElement> = {};
-  for (const id of ['scan-form', 'repo-url', 'filter', 'status', 'results']) elements[id] = new FakeElement();
+  for (const id of ['scan-form', 'repo-url', 'filter', 'status', 'results']) {
+    const element = new FakeElement();
+    // As in a browser, an element starts as index.html declares it: the `hidden` attribute hides it.
+    const tag = new RegExp(`<[a-z]+\\b[^>]*\\bid="${id}"[^>]*>`).exec(html);
+    assert.ok(tag, `index.html has #${id}`);
+    element.hidden = /\shidden(\s|=|\/?>)/.test(tag[0]);
+    elements[id] = element;
+  }
   const window: Record<string, unknown> = {
     fetch,
     TextDecoder,
@@ -406,7 +413,8 @@ test('index.html has the filter input', async () => {
 
 test('page: filter is hidden before scan', async () => {
   const page = await openPage(replay(EXAMPLE) as typeof fetch);
-  assert.equal(page.filter.hidden, false, 'initially not set by page load');
+  assert.equal(page.filter.hidden, true, 'the filter starts hidden, before any scan');
+  assert.equal(page.results.hidden, false, 'the results container starts visible');
 });
 
 test('page: filter is shown after a scan with skills', async () => {
