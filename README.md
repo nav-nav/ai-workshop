@@ -1,7 +1,7 @@
 # Skill Atlas
 
-Every agent skill in a repository: `./skill-atlas scan` finds each `SKILL.md` and prints its name,
-description and link.
+Every agent skill in a repository, or in every repository of an organization: `./skill-atlas scan`
+finds each `SKILL.md` and prints its name, description and link.
 
 ```console
 $ npm ci
@@ -12,6 +12,9 @@ build-tools-bump-gradle-api — Bumps the Gradle API version that Kotlin Gradle 
   https://github.com/JetBrains/kotlin/blob/5ab6270ab772d113e8ad52ebfcaa0109c522ae00/.claude/skills/build-tools-bump-gradle-api/SKILL.md
 …
 ```
+
+`./skill-atlas scan https://github.com/JetBrains` scans every repository of the organization; that
+needs `GITHUB_TOKEN` (code search).
 
 Set `GITHUB_TOKEN` for a higher GitHub rate limit, for the CLI and for `npm run serve` (the web view). `npm test` runs the tests; `npm run record` records
 again what GitHub answers for the repositories they scan end to end ([tests/recordings/](tests/recordings/)),

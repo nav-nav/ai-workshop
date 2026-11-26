@@ -12,7 +12,7 @@ import { createBrowserBackend } from '../src/browser.ts';
 import { browserCommand, createWebServer } from '../src/serve.ts';
 import type { Fetch } from '../src/core/github.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
-import { recorded, EXAMPLE_COMMIT } from './helpers.ts';
+import { atlas, recorded, EXAMPLE_COMMIT, ORGANIZATION } from './helpers.ts';
 
 function backend(recording: Recording) {
   return createBrowserBackend({ fetch: replay(recording) });
@@ -555,6 +555,56 @@ test('page: rate limit without a token → says where to set GITHUB_TOKEN: for t
   await page.scan('https://github.com/JetBrains/kotlin');
   assert.equal(page.status.textContent, WEB_RATE_LIMIT);
   assert.deepEqual(upstream.requests, [{ url: 'https://api.github.com/repos/JetBrains/kotlin', authorization: undefined }]);
+});
+
+// --- organizations (issue #17) ---
+
+test('page: an organization URL, with the server\'s token, shows each repository with skills and its cards', async (t) => {
+  const upstream = github(recorded('Kotlin'));
+  const { server, port } = await startServer({ token: 'secret-token', fetch: upstream.fetch });
+  t.after(() => server.close());
+  const page = await openPage(servedFrom(port));
+  await page.scan('https://github.com/Kotlin');
+  assert.equal(page.status.textContent, '');
+  assert.equal(page.status.className, 'status');
+  const text = page.results.textContent;
+  assert.match(text, /^Kotlin\s+30 skills in 4 repositories/);
+  const repositories = ['Kotlin/dataframe', 'Kotlin/kotlin-agent-skills', 'Kotlin/kotlinx-rpc', 'Kotlin/multik'];
+  const at = repositories.map((id) => text.indexOf(id));
+  assert.deepEqual([...at].sort((a, b) => a - b), at, 'the repositories are sorted');
+  assert.ok(at.every((index) => index > 0), 'each repository has a header');
+  assert.match(text, /Kotlin\/kotlinx-rpc\s+17 skills/);
+  assert.doesNotMatch(text, /KmpTestData/, 'a repository whose only hit is a lowercase skill.md has no skills');
+  assert.equal(page.results.querySelectorAll('.skill-card').length, 30);
+  assert.equal(page.filter.hidden, false);
+  // The filter goes across the repositories.
+  page.type('gradle');
+  const shown = page.results.querySelectorAll('.skill-card').filter((card) => !card.hidden);
+  assert.ok(shown.length > 0 && shown.length < 30, `${shown.length} cards match "gradle"`);
+});
+
+test('page: an organization URL without the server\'s token → says where to set GITHUB_TOKEN, asks GitHub nothing', async (t) => {
+  const upstream = github(ORGANIZATION);
+  const { server, port } = await startServer({ fetch: upstream.fetch });
+  t.after(() => server.close());
+  const page = await openPage(servedFrom(port));
+  await page.scan('https://github.com/JetBrains');
+  assert.equal(page.status.textContent, 'Scanning an organization needs GitHub code search; start npm run serve with GITHUB_TOKEN set');
+  assert.equal(page.status.className, 'status error');
+  assert.deepEqual(upstream.requests, []);
+});
+
+test('browser backend: an organization, structured, and as the command prints it, through the server with a token', async (t) => {
+  const { server, port } = await startServer({ token: 'secret-token', fetch: github(ORGANIZATION).fetch });
+  t.after(() => server.close());
+  const b = createBrowserBackend({ fetch: servedFrom(port) });
+  const result = await b.scanOrganization('https://github.com/JetBrains');
+  assert.deepEqual(result.organization, { id: 'JetBrains', url: 'https://github.com/JetBrains' });
+  assert.deepEqual(result.repositories.map((r) => r.repository.id), ['JetBrains/example', 'JetBrains/notes']);
+  assert.equal(result.repositories[0].skills[0].body, '# Commits');
+  assert.deepEqual(result.warnings, ['JetBrains/notes: notes/SKILL.md: no front matter; using the directory name']);
+  const cli = await atlas(['scan', 'https://github.com/JetBrains'], { recording: ORGANIZATION });
+  assert.equal(await b.run('scan https://github.com/JetBrains'), `${cli.stdout}\nwarning: ${result.warnings[0]}`);
 });
 
 test('serve: /api/config tells whether the server has a token, never the token', async (t) => {

@@ -91,6 +91,8 @@
     .repo-header a { color: #0969da; text-decoration: none; }
     .repo-header a:hover { text-decoration: underline; }
     .skill-count { color: #6e7781; font-size: 0.875rem; }
+    .repo-header.repository { margin-top: 1.5rem; padding-bottom: 0.5rem; }
+    .repo-header h3 { font-size: 1rem; font-weight: 600; }
 
     .warnings { margin-bottom: 1rem; }
     .warnings p { color: #9a6700; font-size: 0.8125rem; padding: 0.25rem 0; }
@@ -148,7 +150,7 @@
   <div class="container">
     <h1>Skill Atlas</h1>
     <form id="scan-form" class="scan-form">
-      <input id="repo-url" type="text" placeholder="https://github.com/owner/repo" autofocus>
+      <input id="repo-url" type="text" placeholder="https://github.com/owner/repo or https://github.com/owner" autofocus>
       <button type="submit">Scan</button>
     </form>
     <div id="status" class="status"></div>

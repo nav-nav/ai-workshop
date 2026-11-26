@@ -8,10 +8,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { openGitHub } from '../src/core/github.ts';
+import { openGitHub, parseGitHubOrganizationUrl, parseGitHubUrl } from '../src/core/github.ts';
 import { parseSkill } from '../src/core/parse.ts';
-import { replay } from '../src/core/replay.ts';
-import { atlas, CLI, EXAMPLE_COMMIT, FIXTURE } from './helpers.ts';
+import { replay, type Recording } from '../src/core/replay.ts';
+import { atlas, CLI, EXAMPLE_COMMIT, FIXTURE, NOTES_COMMIT, ORGANIZATION } from './helpers.ts';
 
 const fixture = await atlas(['scan', FIXTURE]);
 const example = await atlas(['scan', 'github.com/JetBrains/example']);
@@ -91,4 +91,79 @@ test('rate limit → a message that asks for GITHUB_TOKEN', async () => {
   await assert.rejects(openGitHub('https://github.com/JetBrains/MPS', { fetch: limited }), {
     message: 'GitHub rate limit reached; set GITHUB_TOKEN',
   });
+});
+
+// --- organizations (issue #17) ---
+
+test('a GitHub URL with only an owner is an organization; with a repository, a repository', () => {
+  for (const url of ['https://github.com/JetBrains', 'https://github.com/JetBrains/', 'github.com/JetBrains', 'http://www.github.com/JetBrains']) {
+    assert.deepEqual(parseGitHubOrganizationUrl(url), { owner: 'JetBrains' }, url);
+    assert.equal(parseGitHubUrl(url), undefined, url);
+  }
+  for (const url of ['https://github.com/JetBrains/kotlin', 'https://github.com/', 'https://gitlab.com/JetBrains', './JetBrains']) {
+    assert.equal(parseGitHubOrganizationUrl(url), undefined, url);
+  }
+});
+
+test('scan https://github.com/JetBrains (issue #17): every repository with skills, each pinned to its own commit', async () => {
+  const result = await atlas(['scan', 'https://github.com/JetBrains'], { recording: ORGANIZATION });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(
+    result.stdout,
+    [
+      'JetBrains · 2 skills in 2 repositories',
+      '',
+      'JetBrains/example · 1 skill',
+      'commits — Write commit messages the way this repository does.',
+      `  https://github.com/JetBrains/example/blob/${EXAMPLE_COMMIT}/.claude/skills/commits/SKILL.md`,
+      '',
+      'JetBrains/notes · 1 skill',
+      'notes',
+      `  https://github.com/JetBrains/notes/blob/${NOTES_COMMIT}/notes/SKILL.md`,
+    ].join('\n'),
+    'sorted by repository; JetBrains/android has only a lowercase skill.md and is left out',
+  );
+  // A repository's warnings say which repository they are about.
+  assert.equal(result.stderr, 'warning: JetBrains/notes: notes/SKILL.md: no front matter; using the directory name');
+});
+
+test('scan <organization> without GITHUB_TOKEN → a message that asks for it, exit code 1, no request', async () => {
+  const result = await atlas(['scan', 'https://github.com/JetBrains'], { recording: {}, search: false });
+  assert.equal(result.code, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, 'Scanning an organization needs GitHub code search; set GITHUB_TOKEN');
+});
+
+test('scan <organization> that does not exist → a clear message, exit code 1', async () => {
+  const notFound: Recording = { 'https://api.github.com/users/no-such-owner': { status: 404, body: { message: 'Not Found' } } };
+  const result = await atlas(['scan', 'https://github.com/no-such-owner'], { recording: notFound });
+  assert.equal(result.code, 1);
+  assert.equal(result.stderr, 'Organization or user not found: https://github.com/no-such-owner');
+});
+
+test('scan <organization> beyond what code search lists, or before it timed out → warnings', async () => {
+  // 1500 files found; GitHub answers ten pages of 100. None is a SKILL.md, so no repository is opened.
+  const big: Recording = { 'https://api.github.com/users/JetBrains': { status: 200, body: { login: 'JetBrains' } } };
+  for (let page = 1; page <= 10; page++) {
+    const items = Array.from({ length: 100 }, (_, i) => ({ path: `docs/${page}-${i}/skill.md`, repository: { full_name: 'JetBrains/big' } }));
+    big[`https://api.github.com/search/code?q=filename:SKILL.md+user:JetBrains&per_page=100&page=${page}`] = {
+      status: 200,
+      body: { total_count: 1500, incomplete_results: page === 3, items },
+    };
+  }
+  const result = await atlas(['scan', 'https://github.com/JetBrains'], { recording: big });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, 'JetBrains · 0 skills in 0 repositories');
+  assert.equal(
+    result.stderr,
+    [
+      'warning: code search lists at most 1000 files and found 1500; some skills may be missing',
+      'warning: code search timed out before it looked everywhere; some skills may be missing',
+    ].join('\n'),
+  );
+});
+
+test('help names organizations', async () => {
+  const help = await atlas(['help']);
+  assert.match(help.stdout, /scan <GitHub URL \| directory> +find every SKILL\.md in a repository, or in every repository\n +of a GitHub organization/);
 });

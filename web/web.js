@@ -11,6 +11,9 @@ function sortSkills(skills) {
   const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   return [...skills].sort((a, b) => compare(a.name, b.name) || compare(a.path, b.path));
 }
+function sortRepositories(results2) {
+  return [...results2].sort((a, b) => a.repository.id < b.repository.id ? -1 : a.repository.id > b.repository.id ? 1 : 0);
+}
 
 // src/core/find.ts
 var SKILL_ROOTS = [".agents/skills", ".claude/skills", ".github/skills", "agent/skills"];
@@ -531,8 +534,8 @@ var NodeBase = class {
     };
     const res = toJS(this, "", ctx);
     if (typeof onAnchor === "function")
-      for (const { count, res: res2 } of ctx.anchors.values())
-        onAnchor(res2, count);
+      for (const { count: count2, res: res2 } of ctx.anchors.values())
+        onAnchor(res2, count2);
     return typeof reviver === "function" ? applyReviver(reviver, { "": res }, "", res) : res;
   }
 };
@@ -629,13 +632,13 @@ function getAliasCount(doc, node, anchors) {
     const anchor = anchors && source && anchors.get(source);
     return anchor ? anchor.count * anchor.aliasCount : 0;
   } else if (isCollection(node)) {
-    let count = 0;
+    let count2 = 0;
     for (const item of node.items) {
       const c = getAliasCount(doc, item, anchors);
-      if (c > count)
-        count = c;
+      if (c > count2)
+        count2 = c;
     }
-    return count;
+    return count2;
   } else if (isPair(node)) {
     const kc = getAliasCount(doc, node.key, anchors);
     const vc = getAliasCount(doc, node.value, anchors);
@@ -1185,9 +1188,9 @@ function blockString({ comment, type, value }, ctx, onComment, onChompKeep) {
     start = start.replace(/\n+/g, `$&${indent}`);
   }
   const indentSize = indent ? "2" : "1";
-  let header = (startWithSpace ? indentSize : "") + chomp;
+  let header2 = (startWithSpace ? indentSize : "") + chomp;
   if (comment) {
-    header += " " + commentString(comment.replace(/ ?[\r\n]+/g, " "));
+    header2 += " " + commentString(comment.replace(/ ?[\r\n]+/g, " "));
     if (onComment)
       onComment();
   }
@@ -1202,11 +1205,11 @@ function blockString({ comment, type, value }, ctx, onComment, onChompKeep) {
     }
     const body = foldFlowLines(`${start}${foldedValue}${end}`, indent, FOLD_BLOCK, foldOptions);
     if (!literalFallback)
-      return `>${header}
+      return `>${header2}
 ${indent}${body}`;
   }
   value = value.replace(/\n+/g, `$&${indent}`);
-  return `|${header}
+  return `|${header2}
 ${indent}${start}${value}${end}`;
 }
 function plainString(item, ctx, onComment, onChompKeep) {
@@ -3184,8 +3187,8 @@ var Document = class _Document {
     };
     const res = toJS(this.contents, jsonArg ?? "", ctx);
     if (typeof onAnchor === "function")
-      for (const { count, res: res2 } of ctx.anchors.values())
-        onAnchor(res2, count);
+      for (const { count: count2, res: res2 } of ctx.anchors.values())
+        onAnchor(res2, count2);
     return typeof reviver === "function" ? applyReviver(reviver, { "": res }, "", res) : res;
   }
   /**
@@ -3256,12 +3259,12 @@ var prettifyError = (src, lc) => (error) => {
     lineStr = prev + lineStr;
   }
   if (/[^ ]/.test(lineStr)) {
-    let count = 1;
+    let count2 = 1;
     const end = error.linePos[1];
     if (end?.line === line && end.col > col) {
-      count = Math.max(1, Math.min(end.col - col, 80 - ci));
+      count2 = Math.max(1, Math.min(end.col - col, 80 - ci));
     }
-    const pointer = " ".repeat(ci) + "^".repeat(count);
+    const pointer = " ".repeat(ci) + "^".repeat(count2);
     error.message += `:
 
 ${lineStr}
@@ -3864,10 +3867,10 @@ function composeCollection(CN2, ctx, token, props, onError) {
 // node_modules/yaml/browser/dist/compose/resolve-block-scalar.js
 function resolveBlockScalar(ctx, scalar, onError) {
   const start = scalar.offset;
-  const header = parseBlockScalarHeader(scalar, ctx.options.strict, onError);
-  if (!header)
+  const header2 = parseBlockScalarHeader(scalar, ctx.options.strict, onError);
+  if (!header2)
     return { value: "", type: null, comment: "", range: [start, start, start] };
-  const type = header.mode === ">" ? Scalar.BLOCK_FOLDED : Scalar.BLOCK_LITERAL;
+  const type = header2.mode === ">" ? Scalar.BLOCK_FOLDED : Scalar.BLOCK_LITERAL;
   const lines = scalar.source ? splitLines(scalar.source) : [];
   let chompStart = lines.length;
   for (let i = lines.length - 1; i >= 0; --i) {
@@ -3878,26 +3881,26 @@ function resolveBlockScalar(ctx, scalar, onError) {
       break;
   }
   if (chompStart === 0) {
-    const value2 = header.chomp === "+" && lines.length > 0 ? "\n".repeat(Math.max(1, lines.length - 1)) : "";
-    let end2 = start + header.length;
+    const value2 = header2.chomp === "+" && lines.length > 0 ? "\n".repeat(Math.max(1, lines.length - 1)) : "";
+    let end2 = start + header2.length;
     if (scalar.source)
       end2 += scalar.source.length;
-    return { value: value2, type, comment: header.comment, range: [start, end2, end2] };
+    return { value: value2, type, comment: header2.comment, range: [start, end2, end2] };
   }
-  let trimIndent = scalar.indent + header.indent;
-  let offset = scalar.offset + header.length;
+  let trimIndent = scalar.indent + header2.indent;
+  let offset = scalar.offset + header2.length;
   let contentStart = 0;
   for (let i = 0; i < chompStart; ++i) {
     const [indent, content] = lines[i];
     if (content === "" || content === "\r") {
-      if (header.indent === 0 && indent.length > trimIndent)
+      if (header2.indent === 0 && indent.length > trimIndent)
         trimIndent = indent.length;
     } else {
       if (indent.length < trimIndent) {
         const message = "Block scalars with more-indented leading empty lines must use an explicit indentation indicator";
         onError(offset + indent.length, "MISSING_CHAR", message);
       }
-      if (header.indent === 0)
+      if (header2.indent === 0)
         trimIndent = indent.length;
       contentStart = i;
       if (trimIndent === 0 && !ctx.atRoot) {
@@ -3924,7 +3927,7 @@ function resolveBlockScalar(ctx, scalar, onError) {
     if (crlf)
       content = content.slice(0, -1);
     if (content && indent.length < trimIndent) {
-      const src = header.indent ? "explicit indentation indicator" : "first line";
+      const src = header2.indent ? "explicit indentation indicator" : "first line";
       const message = `Block scalar lines must not be less indented than their ${src}`;
       onError(offset - content.length - (crlf ? 2 : 1), "BAD_INDENT", message);
       indent = "";
@@ -3951,7 +3954,7 @@ function resolveBlockScalar(ctx, scalar, onError) {
       prevMoreIndented = false;
     }
   }
-  switch (header.chomp) {
+  switch (header2.chomp) {
     case "-":
       break;
     case "+":
@@ -3963,8 +3966,8 @@ function resolveBlockScalar(ctx, scalar, onError) {
     default:
       value += "\n";
   }
-  const end = start + header.length + scalar.source.length;
-  return { value, type, comment: header.comment, range: [start, end, end] };
+  const end = start + header2.length + scalar.source.length;
+  return { value, type, comment: header2.comment, range: [start, end, end] };
 }
 function parseBlockScalarHeader({ offset, props }, strict, onError) {
   if (props[0].type !== "block-scalar-header") {
@@ -6335,11 +6338,20 @@ async function readSkill(source, file) {
   };
   return { skill, warning: parsed.warning && `${file.path}: ${parsed.warning}` };
 }
+async function scanOrganization(source) {
+  const results2 = sortRepositories(await Promise.all(source.repositories.map(scan)));
+  return {
+    organization: source.organization,
+    repositories: results2.filter((result) => result.skills.length > 0),
+    warnings: [...source.warnings, ...results2.flatMap((result) => result.warnings.map((warning) => `${result.repository.id}: ${warning}`))]
+  };
+}
 
 // src/commands.ts
 var usage = `Usage: skill-atlas <command>
 
-  scan <GitHub URL | directory>   find every SKILL.md in a repository and print it
+  scan <GitHub URL | directory>   find every SKILL.md in a repository, or in every repository
+                                  of a GitHub organization, and print it
   help                            show this help`;
 async function run(args, context) {
   const [command = "help", ...rest] = args;
@@ -6358,17 +6370,30 @@ ${usage}`);
 }
 async function scanCommand(args, context) {
   if (args.length !== 1) throw new AtlasError("Usage: skill-atlas scan <GitHub URL | directory>");
-  const result = await scan(await context.open(args[0]));
-  printRepository(result.repository, result.skills, context);
+  const source = await context.open(args[0]);
+  const result = "organization" in source ? await scanOrganization(source) : await scan(source);
+  if ("organization" in result) printOrganization(result, context);
+  else printRepository(result.repository, result.skills, context);
   for (const warning of result.warnings) context.error(`warning: ${warning}`);
 }
+function printOrganization({ organization, repositories }, context) {
+  const skills = repositories.reduce((sum, result) => sum + result.skills.length, 0);
+  context.print(`${organization.id} \xB7 ${count(skills, "skill", "skills")} in ${count(repositories.length, "repository", "repositories")}`);
+  for (const result of repositories) {
+    context.print("");
+    printRepository(result.repository, result.skills, context);
+  }
+}
 function printRepository(repository, skills, { print }) {
-  print(`${repository.id} \xB7 ${skills.length} ${skills.length === 1 ? "skill" : "skills"}`);
+  print(`${repository.id} \xB7 ${count(skills.length, "skill", "skills")}`);
   for (const skill of skills) {
     print(skill.description ? `${skill.name} \u2014 ${firstSentence(skill.description)}` : skill.name);
     print(`  ${skillLink(repository, skill)}`);
     if (skill.copies.length > 0) print(`  also in ${skill.copies.join(", ")}`);
   }
+}
+function count(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
 }
 function firstSentence(text) {
   const line = text.replace(/\s+/g, " ").trim();
@@ -6378,22 +6403,59 @@ function firstSentence(text) {
 // src/core/github.ts
 var API = "https://api.github.com";
 var RAW = "https://raw.githubusercontent.com";
+var TOKEN_ADVICE = "set GITHUB_TOKEN";
 function parseGitHubUrl(input2) {
   const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(input2.trim());
   return match ? { owner: match[1], repo: match[2] } : void 0;
+}
+function parseGitHubOrganizationUrl(input2) {
+  const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/?$/i.exec(input2.trim());
+  return match ? { owner: match[1] } : void 0;
 }
 async function openGitHub(input2, options) {
   const name = parseGitHubUrl(input2);
   if (!name) throw new AtlasError(`Not a GitHub repository URL: ${input2}`);
   const github = client(options);
+  return openRepository(
+    github,
+    `${name.owner}/${name.repo}`,
+    (id, sha, warnings) => options.token || options.authenticated ? searchPaths(github, id) : treePaths(github, id, sha, warnings)
+  );
+}
+async function openGitHubOrganization(input2, options) {
+  const name = parseGitHubOrganizationUrl(input2);
+  if (!name) throw new AtlasError(`Not a GitHub organization URL: ${input2}`);
+  if (!options.token && !options.authenticated) {
+    throw new AtlasError(`Scanning an organization needs GitHub code search; ${options.rateLimitAdvice ?? TOKEN_ADVICE}`);
+  }
+  const github = client(options);
+  const { login } = await github.json(
+    `${API}/users/${name.owner}`,
+    `Organization or user not found: https://github.com/${name.owner}`
+  );
+  const search = await searchCode(github, `user:${login}`);
+  const warnings = [];
+  if (search.total > SEARCH_LIMIT) {
+    warnings.push(`code search lists at most ${SEARCH_LIMIT} files and found ${search.total}; some skills may be missing`);
+  }
+  if (search.incomplete) warnings.push("code search timed out before it looked everywhere; some skills may be missing");
+  const byRepository = /* @__PURE__ */ new Map();
+  for (const { path, repository } of search.items) {
+    if (path.split("/").at(-1) !== "SKILL.md" || !repository) continue;
+    byRepository.set(repository.full_name, [...byRepository.get(repository.full_name) ?? [], path]);
+  }
+  const repositories = await Promise.all([...byRepository].map(([id, paths]) => openRepository(github, id, async () => paths)));
+  return { organization: { id: login, url: `https://github.com/${login}` }, repositories, warnings };
+}
+async function openRepository(github, name, list) {
   const info = await github.json(
-    `${API}/repos/${name.owner}/${name.repo}`,
-    `Repository not found: https://github.com/${name.owner}/${name.repo}`
+    `${API}/repos/${name}`,
+    `Repository not found: https://github.com/${name}`
   );
   const id = info.full_name;
   const { sha } = await github.json(`${API}/repos/${id}/commits/${encodePath(info.default_branch)}`);
   const warnings = [];
-  const paths = options.token || options.authenticated ? await searchPaths(github, id) : await treePaths(github, id, sha, warnings);
+  const paths = await list(id, sha, warnings);
   const [organization, repo] = id.split("/");
   return {
     repository: { id, organization, name: repo, url: `https://github.com/${id}`, commit: sha },
@@ -6403,15 +6465,23 @@ async function openGitHub(input2, options) {
   };
 }
 async function searchPaths(github, id) {
-  const paths = /* @__PURE__ */ new Set();
-  for (let page = 1; page <= 10; page++) {
+  return [...new Set((await searchCode(github, `repo:${id}`)).items.map((item) => item.path))];
+}
+var SEARCH_LIMIT = 1e3;
+async function searchCode(github, qualifier) {
+  const items = /* @__PURE__ */ new Map();
+  let total = 0;
+  let incomplete = false;
+  for (let page = 1; page <= SEARCH_LIMIT / 100; page++) {
     const result = await github.json(
-      `${API}/search/code?q=filename:SKILL.md+repo:${id}&per_page=100&page=${page}`
+      `${API}/search/code?q=filename:SKILL.md+${qualifier}&per_page=100&page=${page}`
     );
-    for (const item of result.items) paths.add(item.path);
+    total = result.total_count;
+    incomplete ||= result.incomplete_results === true;
+    for (const item of result.items) items.set(`${item.repository?.full_name ?? ""}:${item.path}`, item);
     if (result.items.length < 100 || page * 100 >= result.total_count) break;
   }
-  return [...paths];
+  return { items: [...items.values()], total, incomplete };
 }
 async function treePaths(github, id, sha, warnings) {
   const tree = await github.json(`${API}/repos/${id}/git/trees/${sha}?recursive=1`);
@@ -6439,7 +6509,7 @@ async function directory(github, id, sha, path) {
 function files(tree) {
   return tree.tree.filter((item) => item.type === "blob" && item.mode !== "120000").map((item) => item.path);
 }
-function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = "set GITHUB_TOKEN" }) {
+function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = TOKEN_ADVICE }) {
   const headers = { Accept: "application/vnd.github+json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   const answers = /* @__PURE__ */ new Map();
@@ -6496,16 +6566,21 @@ var SERVER = {
   header: "X-Skill-Atlas"
 };
 var RATE_LIMIT_ADVICE = "start npm run serve with GITHUB_TOKEN set";
+function isOrganizationUrl(url) {
+  return parseGitHubOrganizationUrl(url) !== void 0;
+}
 function createBrowserBackend(options = {}) {
   const live = options.fetch ?? ((url, init) => fetch(url, init));
   const open = async (input2) => openGitHub(input2, await connect(live));
+  const openOrganization = async (input2) => openGitHubOrganization(input2, await connect(live));
   return {
     /** Runs a typed command line, such as `skill-atlas scan <URL>`, and returns what it printed. */
     async run(commandLine) {
       const output = [];
       const write = (text) => output.push(text);
       try {
-        await run(words(commandLine), { open, print: write, error: write });
+        const openAny = (input2) => isOrganizationUrl(input2) ? openOrganization(input2) : open(input2);
+        await run(words(commandLine), { open: openAny, print: write, error: write });
       } catch (error) {
         write(`Unexpected error: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -6513,18 +6588,25 @@ function createBrowserBackend(options = {}) {
     },
     /** Scans a GitHub URL and returns structured results with SKILL.md bodies. */
     async scan(url) {
-      const result = await scan(await open(url));
-      const skills = result.skills.map((skill) => ({
-        name: skill.name,
-        description: skill.description,
-        link: skillLink(result.repository, skill),
-        path: skill.path,
-        copies: skill.copies,
-        body: skill.body ?? ""
-      }));
-      return { repository: result.repository, skills, warnings: result.warnings };
+      return toWeb(await scan(await open(url)));
+    },
+    /** Scans every repository of a GitHub organization (or user); needs the server's token. */
+    async scanOrganization(url) {
+      const result = await scanOrganization(await openOrganization(url));
+      return { organization: result.organization, repositories: result.repositories.map(toWeb), warnings: result.warnings };
     }
   };
+}
+function toWeb(result) {
+  const skills = result.skills.map((skill) => ({
+    name: skill.name,
+    description: skill.description,
+    link: skillLink(result.repository, skill),
+    path: skill.path,
+    copies: skill.copies,
+    body: skill.body ?? ""
+  }));
+  return { repository: result.repository, skills, warnings: result.warnings };
 }
 async function connect(live) {
   let token;
@@ -6567,10 +6649,11 @@ form.addEventListener("submit", async (e) => {
   filter.value = "";
   filter.hidden = true;
   try {
-    const result = await backend.scan(url);
+    const result = isOrganizationUrl(url) ? await backend.scanOrganization(url) : await backend.scan(url);
     status.textContent = "";
     status.className = "status";
-    render(result);
+    if ("organization" in result) renderOrganization(result);
+    else render(result);
   } catch (error) {
     status.textContent = error instanceof Error ? error.message : String(error);
     status.className = "status error";
@@ -6586,33 +6669,61 @@ filter.addEventListener("input", () => {
   }
 });
 function render(result) {
-  const header = document.createElement("div");
-  header.className = "repo-header";
-  const count = result.skills.length;
-  header.innerHTML = `<h2><a href="${esc(result.repository.url)}" target="_blank" rel="noopener">${esc(result.repository.id)}</a></h2>
-    <span class="skill-count">${count} ${count === 1 ? "skill" : "skills"}</span>`;
-  results.appendChild(header);
-  if (result.warnings.length > 0) {
-    const warnings = document.createElement("div");
-    warnings.className = "warnings";
-    for (const w of result.warnings) {
-      const p = document.createElement("p");
-      p.textContent = `\u26A0 ${w}`;
-      warnings.appendChild(p);
-    }
-    results.appendChild(warnings);
-  }
-  if (count === 0) {
-    const empty = document.createElement("p");
-    empty.className = "empty";
-    empty.textContent = "No SKILL.md files found in this repository.";
-    results.appendChild(empty);
+  const count2 = result.skills.length;
+  results.appendChild(header("h2", result.repository.url, result.repository.id, plural(count2, "skill", "skills")));
+  renderWarnings(result.warnings);
+  if (count2 === 0) {
+    renderEmpty("No SKILL.md files found in this repository.");
     return;
   }
   filter.hidden = false;
+  results.appendChild(skillList(result.skills));
+}
+function renderOrganization(result) {
+  const count2 = result.repositories.reduce((sum, repository) => sum + repository.skills.length, 0);
+  const summary = `${plural(count2, "skill", "skills")} in ${plural(result.repositories.length, "repository", "repositories")}`;
+  results.appendChild(header("h2", result.organization.url, result.organization.id, summary));
+  renderWarnings(result.warnings);
+  if (count2 === 0) {
+    renderEmpty("No SKILL.md files found in this organization's repositories.");
+    return;
+  }
+  filter.hidden = false;
+  for (const repository of result.repositories) {
+    const sub = header("h3", repository.repository.url, repository.repository.id, plural(repository.skills.length, "skill", "skills"));
+    sub.className = "repo-header repository";
+    results.appendChild(sub);
+    results.appendChild(skillList(repository.skills));
+  }
+}
+function header(tag, url, title, count2) {
+  const header2 = document.createElement("div");
+  header2.className = "repo-header";
+  header2.innerHTML = `<${tag}><a href="${esc(url)}" target="_blank" rel="noopener">${esc(title)}</a></${tag}>
+    <span class="skill-count">${esc(count2)}</span>`;
+  return header2;
+}
+function renderWarnings(list) {
+  if (list.length === 0) return;
+  const warnings = document.createElement("div");
+  warnings.className = "warnings";
+  for (const w of list) {
+    const p = document.createElement("p");
+    p.textContent = `\u26A0 ${w}`;
+    warnings.appendChild(p);
+  }
+  results.appendChild(warnings);
+}
+function renderEmpty(text) {
+  const empty = document.createElement("p");
+  empty.className = "empty";
+  empty.textContent = text;
+  results.appendChild(empty);
+}
+function skillList(skills) {
   const list = document.createElement("div");
   list.className = "skills";
-  for (const skill of result.skills) {
+  for (const skill of skills) {
     const card = document.createElement("details");
     card.className = "skill-card";
     card.dataset.name = skill.name.toLowerCase();
@@ -6635,7 +6746,10 @@ function render(result) {
     }
     list.appendChild(card);
   }
-  results.appendChild(list);
+  return list;
+}
+function plural(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
 }
 function esc(text) {
   const div = document.createElement("span");
