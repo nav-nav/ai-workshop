@@ -1,8 +1,8 @@
 // Runs QA scripts in a real Chromium, records each, and reports pass/fail.
 //
-//   node .claude/skills/manual-qa/run.ts [--script <name>] [--live]
+//   node .claude/skills/manual-qa/run.ts [--script <name>] [--scripts <dir>] [--live]
 //
-// Without --script, runs every script in scripts/. Each produces a video in demo/qa/.
+// Without --script, runs every script in --scripts (default: scripts/). Each produces a video in demo/qa/.
 // GitHub answers from tests/recordings/ unless --live.
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -15,7 +15,6 @@ import { replay, type Recording } from '../../../src/core/replay.ts';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const OUTPUT = resolve(ROOT, 'demo/qa');
 const RECORDINGS = resolve(ROOT, 'tests/recordings');
-const SCRIPTS = fileURLToPath(new URL('scripts', import.meta.url));
 const SIZE = { width: 1280, height: 800 };
 
 /** What a QA script exports: a name, what it checks, and the steps that check it. */
@@ -40,9 +39,11 @@ export interface QAResult {
 const { values } = parseArgs({
   options: {
     script: { type: 'string' },
+    scripts: { type: 'string' },
     live: { type: 'boolean', default: false },
   },
 });
+const SCRIPTS = values.scripts ? resolve(values.scripts) : fileURLToPath(new URL('scripts', import.meta.url));
 
 let chromium: typeof import('playwright').chromium;
 try {

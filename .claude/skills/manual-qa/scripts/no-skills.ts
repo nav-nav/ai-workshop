@@ -11,10 +11,7 @@ export default {
     await page.locator('#status.loading').waitFor({ timeout: 2000 });
 
     // Wait for the scan to finish: status clears or an error appears.
-    await page.waitForFunction(() => {
-      const s = document.getElementById('status');
-      return s && s.className !== 'status loading';
-    }, { timeout: 10000 });
+    await page.locator('#status.loading').waitFor({ state: 'detached', timeout: 10000 });
     await pause(500);
 
     const cards = await page.locator('.skill-card').count();
