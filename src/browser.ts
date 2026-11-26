@@ -1,10 +1,10 @@
-// The browser entry: the same commands, printed into the page. GitHub is reached through the
+// The browser entry: the same commands, printed into the page; a repository or an organization. GitHub is reached through the
 // server that served the page, which adds its GITHUB_TOKEN (src/serve.ts); without that server,
 // directly and without a token. No Node APIs here.
 import { run } from './commands.ts';
-import { openGitHub, type Fetch, type GitHubOptions } from './core/github.ts';
-import { skillLink, type Repository } from './core/model.ts';
-import { scan, type ScanResult } from './core/scan.ts';
+import { openGitHub, openGitHubOrganization, parseGitHubOrganizationUrl, type Fetch, type GitHubOptions } from './core/github.ts';
+import { skillLink, type Organization, type Repository } from './core/model.ts';
+import { scan, scanOrganization, type ScanResult } from './core/scan.ts';
 
 export type BrowserOptions = {
   /** The page's own fetch by default: the server that served the page, and live GitHub. */
@@ -39,10 +39,23 @@ export type WebScanResult = {
   warnings: string[];
 };
 
+export type WebOrganizationScanResult = {
+  organization: Organization;
+  /** Sorted by id; only the repositories with at least one skill. */
+  repositories: WebScanResult[];
+  warnings: string[];
+};
+
+/** Whether a URL names a GitHub organization (or user) rather than one repository. */
+export function isOrganizationUrl(url: string): boolean {
+  return parseGitHubOrganizationUrl(url) !== undefined;
+}
+
 export function createBrowserBackend(options: BrowserOptions = {}) {
   const live = options.fetch ?? ((url, init) => fetch(url, init));
   // Asked on every scan, so a server restarted with a token is used without reloading the page.
   const open = async (input: string) => openGitHub(input, await connect(live));
+  const openOrganization = async (input: string) => openGitHubOrganization(input, await connect(live));
 
   return {
     /** Runs a typed command line, such as `skill-atlas scan <URL>`, and returns what it printed. */
@@ -50,7 +63,8 @@ export function createBrowserBackend(options: BrowserOptions = {}) {
       const output: string[] = [];
       const write = (text: string) => output.push(text);
       try {
-        await run(words(commandLine), { open, print: write, error: write });
+        const openAny = (input: string) => (isOrganizationUrl(input) ? openOrganization(input) : open(input));
+        await run(words(commandLine), { open: openAny, print: write, error: write });
       } catch (error) {
         write(`Unexpected error: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -59,18 +73,27 @@ export function createBrowserBackend(options: BrowserOptions = {}) {
 
     /** Scans a GitHub URL and returns structured results with SKILL.md bodies. */
     async scan(url: string): Promise<WebScanResult> {
-      const result = await scan(await open(url));
-      const skills: WebSkill[] = result.skills.map((skill) => ({
-        name: skill.name,
-        description: skill.description,
-        link: skillLink(result.repository, skill),
-        path: skill.path,
-        copies: skill.copies,
-        body: skill.body ?? '',
-      }));
-      return { repository: result.repository, skills, warnings: result.warnings };
+      return toWeb(await scan(await open(url)));
+    },
+
+    /** Scans every repository of a GitHub organization (or user); needs the server's token. */
+    async scanOrganization(url: string): Promise<WebOrganizationScanResult> {
+      const result = await scanOrganization(await openOrganization(url));
+      return { organization: result.organization, repositories: result.repositories.map(toWeb), warnings: result.warnings };
     },
   };
+}
+
+function toWeb(result: ScanResult): WebScanResult {
+  const skills: WebSkill[] = result.skills.map((skill) => ({
+    name: skill.name,
+    description: skill.description,
+    link: skillLink(result.repository, skill),
+    path: skill.path,
+    copies: skill.copies,
+    body: skill.body ?? '',
+  }));
+  return { repository: result.repository, skills, warnings: result.warnings };
 }
 
 /** Through the server that served the page, if there is one; otherwise straight to GitHub. */

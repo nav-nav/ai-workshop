@@ -1,7 +1,8 @@
 // End to end on real repositories: `skill-atlas scan` on JetBrains/MPS, JetBrains/android and
 // JetBrains/koog, with GitHub answering what it answered when tests/record.ts recorded them
 // (`npm run record` records them again). Each is scanned both ways: with GITHUB_TOKEN, through
-// code search, and without it, through the tree.
+// code search, and without it, through the tree. The Kotlin organization is scanned as a whole,
+// through code search.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { atlas, recorded } from './helpers.ts';
@@ -118,3 +119,32 @@ for (const [mode, search] of [['code search', true], ['the tree', false]] as con
     assert.equal(result.stderr, '');
   });
 }
+
+// The Kotlin organization: 30 skills in four repositories, each on its own default branch, and
+// Kotlin/KmpTestData, whose only hit is a lowercase skill.md.
+const KOTLIN_COMMITS: Record<string, string> = {
+  'Kotlin/dataframe': '78fab8878940e914195a4c0ebc70202b321e0fa1',
+  'Kotlin/kotlin-agent-skills': '087f5689c1934135ed58718cdf524525e452b7e9',
+  'Kotlin/kotlinx-rpc': '557e5113cd453acadc13e1f8da66c536fdaa58a1',
+  'Kotlin/multik': '3ad5efe5628a9c3767569f5da8e0ed711341182d',
+};
+
+test('the Kotlin organization through code search: each repository with skills, sorted, pinned to its own commit', async () => {
+  const result = await atlas(['scan', 'https://github.com/Kotlin'], { recording: recorded('Kotlin') });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  const [header, ...blocks] = result.stdout.split('\n\n');
+  assert.equal(header, 'Kotlin · 30 skills in 4 repositories');
+  const repositories = blocks.map((block) => ({ block, id: block.split(' · ')[0] }));
+  assert.deepEqual(repositories.map(({ id }) => id), Object.keys(KOTLIN_COMMITS), 'sorted; KmpTestData has no SKILL.md');
+  const counts: number[] = [];
+  for (const { block, id } of repositories) {
+    const { header, skills } = entries(block);
+    assert.match(header, new RegExp(`^${id} · ${skills.length} skills?$`));
+    counts.push(skills.length);
+    const names = skills.map((skill) => skill.name);
+    assert.deepEqual(names, [...names].sort(), `${id}: sorted by name`);
+    for (const skill of skills) assert.ok(skill.link.startsWith(`https://github.com/${id}/blob/${KOTLIN_COMMITS[id]}/`), skill.link);
+  }
+  assert.deepEqual(counts, [1, 10, 17, 2]);
+});

@@ -1,5 +1,5 @@
 import { findSkills, type SkillFile } from './find.ts';
-import { sortSkills, type Repository, type Skill } from './model.ts';
+import { sortRepositories, sortSkills, type Organization, type Repository, type Skill } from './model.ts';
 import { parseSkill } from './parse.ts';
 
 /** A repository to scan: its files, and how to read them. */
@@ -14,6 +14,22 @@ export type Source = {
 };
 
 export type ScanResult = { repository: Repository; skills: Skill[]; warnings: string[] };
+
+/** An organization to scan: its repositories that may have skills, each a source of its own. */
+export type OrganizationSource = {
+  organization: Organization;
+  repositories: Source[];
+  /** What listing the repositories had to leave out. */
+  warnings: string[];
+};
+
+export type OrganizationScanResult = {
+  organization: Organization;
+  /** Sorted by id; only the repositories with at least one skill. */
+  repositories: ScanResult[];
+  /** Each repository's warnings start with its id. */
+  warnings: string[];
+};
 
 /** fetch → find → parse. Nothing is stored: the result is all there is. */
 export async function scan(source: Source): Promise<ScanResult> {
@@ -42,4 +58,14 @@ async function readSkill(source: Source, file: SkillFile): Promise<{ skill?: Ski
     body: parsed.body,
   };
   return { skill, warning: parsed.warning && `${file.path}: ${parsed.warning}` };
+}
+
+/** Each repository, scanned at the same time as the others. */
+export async function scanOrganization(source: OrganizationSource): Promise<OrganizationScanResult> {
+  const results = sortRepositories(await Promise.all(source.repositories.map(scan)));
+  return {
+    organization: source.organization,
+    repositories: results.filter((result) => result.skills.length > 0),
+    warnings: [...source.warnings, ...results.flatMap((result) => result.warnings.map((warning) => `${result.repository.id}: ${warning}`))],
+  };
 }

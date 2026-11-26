@@ -62,12 +62,16 @@ export function createWebServer({ root = WEB, token, fetch: github = (url, init)
     } catch (error) {
       return send(res, 502, 'application/json', JSON.stringify({ message: `Cannot reach GitHub: ${error instanceof Error ? error.message : error}` }));
     }
-    send(res, answer.status, answer.headers.get('content-type') ?? 'application/octet-stream', new Uint8Array(await answer.arrayBuffer()));
+    // How long GitHub asks to wait, so that the page waits as the CLI does (retryDelay in github.ts).
+    const limits = Object.fromEntries(RATE_LIMIT_HEADERS.flatMap((name) => (answer.headers.has(name) ? [[name, answer.headers.get(name)!]] : [])));
+    send(res, answer.status, answer.headers.get('content-type') ?? 'application/octet-stream', new Uint8Array(await answer.arrayBuffer()), limits);
   }
 }
 
-function send(res: ServerResponse, status: number, type: string, body: string | Uint8Array) {
-  res.writeHead(status, { 'Content-Type': type });
+const RATE_LIMIT_HEADERS = ['retry-after', 'x-ratelimit-remaining', 'x-ratelimit-reset'];
+
+function send(res: ServerResponse, status: number, type: string, body: string | Uint8Array, headers: Record<string, string> = {}) {
+  res.writeHead(status, { ...headers, 'Content-Type': type });
   res.end(body);
 }
 

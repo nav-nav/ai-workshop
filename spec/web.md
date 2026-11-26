@@ -1,11 +1,12 @@
 # Web view
 A local page at `http://localhost:3000`.
 ## Input
-A **GitHub repository** URL, typed into the field.
+A **GitHub repository** URL, or a **GitHub organization** URL (`https://github.com/<owner>`), typed into the field.
 ## Output
 Every `SKILL.md`: **name**, **description**, **link** and the Markdown **body** — each in a collapsible card.
+For an organization: its header (`N skills in M repositories`) and warnings, then each repository with skills, sorted, under its own header with its cards. It needs the server's `GITHUB_TOKEN`; without it, "Scanning an organization needs GitHub code search; start npm run serve with GITHUB_TOKEN set", and no request to GitHub.
 ## Filter
-A text field above the skill cards, shown only when skills are found. Typing filters the visible cards by **name** and **description** (case-insensitive). Clearing the field shows all cards again. The filter is reset on each new scan.
+A text field above the skill cards, shown only when skills are found. Typing filters the visible cards by **name** and **description** (case-insensitive), across all repositories of an organization. Clearing the field shows all cards again. The filter is reset on each new scan.
 ## Architecture
 `src/web.ts` → bundled by esbuild as an ES module → `web/web.js`, loaded by `web/index.html` with `<script type="module">`.
 As a classic script its top-level names would be the window's: `status` is the legacy `window.status` string, and pressing **Scan** would show nothing — no "Scanning…", no error.
@@ -16,7 +17,7 @@ It listens on `127.0.0.1` only (`HOST` and `PORT` override). It keeps serving un
 ## GITHUB_TOKEN
 `GITHUB_TOKEN`, optional, set where `npm run serve` runs (for the **Web UI** run configuration: in its environment variables, or the IDE's): a higher GitHub rate limit, and code search, as in the CLI. The page cannot read environment variables, so:
 - `GET /api/config` → `{"token": true | false}`: whether the server has one; *never the token*. The page asks before every scan.
-- `GET /api/github?url=<GitHub URL>` → GitHub's answer, status and body. The server adds `Authorization: Bearer $GITHUB_TOKEN` for `api.github.com`; raw files go without it, as in the CLI.
+- `GET /api/github?url=<GitHub URL>` → GitHub's answer, status and body, and how long it asks to wait (`Retry-After`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`), so the page waits as the CLI does. The server adds `Authorization: Bearer $GITHUB_TOKEN` for `api.github.com`; raw files go without it, as in the CLI.
   - Only `https://api.github.com/…` and `https://raw.githubusercontent.com/…`; any other URL → 400.
   - Only with the `X-Skill-Atlas: 1` header and a `Host` that is `localhost` or an IP address → else 403, so another site open in the browser cannot use the token (cross-site requests, DNS rebinding). With `HOST` set beyond `127.0.0.1`, whoever reaches the server can.
 - Rate limit: with the server's token, "GitHub rate limit reached; try again in a minute"; without, "GitHub rate limit reached; start npm run serve with GITHUB_TOKEN set".

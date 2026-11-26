@@ -1,0 +1,72 @@
+$ GITHUB_TOKEN=… skill-atlas scan https://github.com/Kotlin
+Kotlin · 30 skills in 4 repositories
+
+Kotlin/dataframe · 1 skill
+operation-website-documentation — Write or update a Kotlin DataFrame operation page (or pages) for the documentation website — topic in docs/StardustDocs/topics plus runnable Korro samples in the :samples module.
+  https://github.com/Kotlin/dataframe/blob/78fab8878940e914195a4c0ebc70202b321e0fa1/.agents/skills/operation-website-documentation/SKILL.md
+
+Kotlin/kotlin-agent-skills · 10 skills
+kotlin-backend-jpa-entity-mapping — Model Kotlin persistence code correctly for Spring Data JPA and Hibernate.
+  https://github.com/Kotlin/kotlin-agent-skills/blob/087f5689c1934135ed58718cdf524525e452b7e9/skills/kotlin-backend-jpa-entity-mapping/SKILL.md
+kotlin-tooling-agp9-migration — Migrates Kotlin Multiplatform (KMP) projects to Android Gradle Plugin 9.0+.
+  https://github.com/Kotlin/kotlin-agent-skills/blob/087f5689c1934135ed58718cdf524525e452b7e9/skills/kotlin-tooling-agp9-migration/SKILL.md
+kotlin-tooling-cocoapods-spm-migration — Migrate KMP projects from CocoaPods (kotlin("native.cocoapods")) to Swift Package Manager (swiftPMDependencies DSL) — replaces pod() with swiftPackage(), transforms cocoapods.* imports to swiftPMImport.*, and reconfigures the Xcode project.
+  https://github.com/Kotlin/kotlin-agent-skills/blob/087f5689c1934135ed58718cdf524525e452b7e9/skills/kotlin-tooling-cocoapods-spm-migration/SKILL.md
+kotlin-tooling-gradle-to-kotlin-toolchain-plugin — Load when porting, converting, or reimplementing a single Gradle plugin as a Kotlin Toolchain local plugin, or when mapping Gradle plugin concepts (Task, Extension, project.version, dependsOn, -P properties, afterEvaluate) to Toolchain analogs.
+  https://github.com/Kotlin/kotlin-agent-skills/blob/087f5689c1934135ed58718cdf524525e452b7e9/skills/kotlin-tooling-gradle-to-kotlin-toolchain-plugin/SKILL.md
+kotlin-tooling-gradle-to-kotlin-toolchain-project — Load when migrating or converting an entire Gradle Kotlin project (build.gradle(.kts), wrapper, libs.versions.toml, buildSrc) to the Kotlin Toolchain, including rewriting CI and replacing Gradle plugins that have no native Toolchain equivalent.
+  https://github.com/Kotlin/kotlin-agent-skills/blob/087f5689c1934135ed58718cdf524525e452b7e9/skills/kotlin-tooling-gradle-to-kotlin-toolchain-project/SKILL.md
+kotlin-tooling-immutable-collections-0-5-x-migration — Migrate Kotlin (and Java) code from kotlinx.collections.immutable 0.3.x / 0.4.x to the latest 0.5.x.
+  https://github.com/Kotlin/kotlin-agent-skills/blob/087f5689c1934135ed58718cdf524525e452b7e9/skills/kotlin-tooling-immutable-collections-0-5-x-migration/SKILL.md
+kotlin-tooling-java-to-kotlin — Use when converting Java source files to idiomatic Kotlin, when user mentions "java to kotlin", "j2k", "convert java", "migrate java to kotlin", or when working with .java files that need to become .kt files.
+  https://github.com/Kotlin/kotlin-agent-skills/blob/087f5689c1934135ed58718cdf524525e452b7e9/skills/kotlin-tooling-java-to-kotlin/SKILL.md
+kotlin-tooling-kotlin-toolchain — Load when building, running, testing, packaging, linting, or configuring a Kotlin/Java project with the Kotlin Toolchain (JetBrains' unified CLI, formerly Amper), when scaffolding a new or greenfield Kotlin project, or when the repo has project.yaml, module.yaml, or a ./kotlin wrapper.
+  https://github.com/Kotlin/kotlin-agent-skills/blob/087f5689c1934135ed58718cdf524525e452b7e9/skills/kotlin-tooling-kotlin-toolchain/SKILL.md
+kotlin-tooling-kotlin-toolchain-plugin-authoring — Load when authoring, writing, or designing a Kotlin Toolchain local plugin to extend the declarative build with code generation, build-time processing, custom verification, or packaging that module.yaml cannot express, or when referencing @TaskAction, @Configurable, plugin.yaml, or jvm/amper-plugin.
+  https://github.com/Kotlin/kotlin-agent-skills/blob/087f5689c1934135ed58718cdf524525e452b7e9/skills/kotlin-tooling-kotlin-toolchain-plugin-authoring/SKILL.md
+kotlin-tooling-native-build-performance — Diagnoses and fixes slow Kotlin/Native compilation and linking in Kotlin Multiplatform projects that target iOS.
+  https://github.com/Kotlin/kotlin-agent-skills/blob/087f5689c1934135ed58718cdf524525e452b7e9/skills/kotlin-tooling-native-build-performance/SKILL.md
+
+Kotlin/kotlinx-rpc · 17 skills
+commit-changes — Commit message format of kotlinx-rpc.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/commit-changes/SKILL.md
+file-youtrack-issue — Creates a YouTrack issue in the kotlinx-rpc project (KXRPC), for example a bug report, a feature request, or a task.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/file-youtrack-issue/SKILL.md
+gradle_expert — Provides expert build engineer guidance on Gradle Kotlin DSL scripts, plugin development, and deep internals research; use for build failures, compilation errors, dependency conflicts, or complex build authoring.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/gradle_expert/SKILL.md
+interacting_with_project_runtime — Provides a persistent, project-aware Kotlin REPL for rapid logic verification and prototyping within the project's JVM classpath; use for testing dynamic behavior, prototyping snippets, or rendering Compose UI previews.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/interacting_with_project_runtime/SKILL.md
+introspecting_gradle_projects — Uncovers Gradle project structure, task hierarchies, and resolved property values using core Gradle diagnostic tools; use for mapping modules, listing runnable tasks, and auditing build configuration.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/introspecting_gradle_projects/SKILL.md
+managing_gradle_dependencies — Audits and manages Gradle dependency graphs with high-resolution update checks, transitive tree analysis, and Maven Central discovery; use for dependency auditing, finding stable updates, and resolving GAV coordinates.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/managing_gradle_dependencies/SKILL.md
+researching_gradle_internals — Searches and retrieves official Gradle User Guide, DSL Reference, and internal engine source code authoritatively; use for researching core Gradle features, verifying behavior, and deep-diving into internals.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/researching_gradle_internals/SKILL.md
+run-local-verifications — Selects and runs the local checks for a kotlinx-rpc change, such as ABI, detekt, JPMS, artifact list, generated files, and compatibility tests.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/run-local-verifications/SKILL.md
+running_gradle_builds — Executes and orchestrates Gradle builds with background management, surgical task output capturing, and structured failure diagnostics; ALWAYS use instead of `./gradlew` for core lifecycle tasks (build, assemble), dev servers, and troubleshooting.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/running_gradle_builds/SKILL.md
+running_gradle_tests — Executes and diagnoses Gradle tests with high-precision `--tests` filtering, surgical per-test failure isolation, and full stack traces; ALWAYS use instead of `./gradlew test` for test execution, failure investigation, and post-mortem analysis.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/running_gradle_tests/SKILL.md
+searching_dependency_sources — Explores and searches source code of all external library dependencies, plugins, and Gradle internals via indexed symbol, full-text, and glob search; STRONGLY PREFERRED for understanding APIs, finding class/method definitions, and reading implementation logic.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/searching_dependency_sources/SKILL.md
+update-doc — Updates the kotlinx-rpc documentation, such as Writerside topics, KDoc and Dokka, README, changelog, migration guides, CLAUDE.md, and skills.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/update-doc/SKILL.md
+use-develocity — Queries the kotlinx-rpc build scans on develocity.jetbrains.com with the Develocity MCP tools, for build history, failures across builds, unstable tests, cache hit rates, and build performance.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/use-develocity/SKILL.md
+use-grpc-benchmarks — Runs, compares, and interprets the gRPC client benchmarks in tests/grpc-benchmarks.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/use-grpc-benchmarks/SKILL.md
+use-teamcity — Works with the kotlinx-rpc TeamCity project through the `teamcity` CLI, for example to start builds, read status, logs, and test results, select the builds for a change, and run release builds.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/use-teamcity/SKILL.md
+use-youtrack — Searches, reads, updates, comments on, links, and tags existing YouTrack issues of kotlinx-rpc (KXRPC-NNN, old key KRPC-NNN), including sprint and backlog queries.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/use-youtrack/SKILL.md
+verify-compiler-plugin-compatibility — Checks that the compiler plugin compiles and passes its tests on each supported Kotlin and IDE compiler version and on Kotlin Master, and fixes the incompatibilities.
+  https://github.com/Kotlin/kotlinx-rpc/blob/557e5113cd453acadc13e1f8da66c536fdaa58a1/.claude/skills/verify-compiler-plugin-compatibility/SKILL.md
+
+Kotlin/multik · 2 skills
+multik-docs — Write and edit Writerside user documentation pages for the Multik library.
+  https://github.com/Kotlin/multik/blob/3ad5efe5628a9c3767569f5da8e0ed711341182d/.claude/skills/multik-docs/SKILL.md
+multik-kdoc — Write, update, and audit KDoc documentation for the Multik library.
+  https://github.com/Kotlin/multik/blob/3ad5efe5628a9c3767569f5da8e0ed711341182d/.claude/skills/multik-kdoc/SKILL.md
+--- stderr
+--- exit 0
