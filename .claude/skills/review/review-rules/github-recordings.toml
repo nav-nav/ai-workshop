@@ -1,0 +1,11 @@
+# Changes in the requests sent to GitHub
+watch = [
+    "src/core/github.ts",
+    "src/core/replay.ts",
+    "tests/record.ts",
+]
+
+# A new or changed request has no recorded answer: `npm run record` (needs GITHUB_TOKEN)
+requires = [
+    "tests/recordings/",
+]
