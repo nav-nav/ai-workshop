@@ -635,6 +635,17 @@ test('serve: /api/github sends the token to api.github.com only, and reaches not
   assert.equal(upstream.requests.length, 1, 'nothing else was fetched');
 });
 
+test('serve: /api/github passes on how long GitHub asks to wait, so the page waits as the CLI does', async (t) => {
+  const limits = { 'retry-after': '40', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1795704838' };
+  const upstream: Fetch = async () => new Response(JSON.stringify({ message: 'try again in 40s' }), { status: 429, headers: { ...limits, 'x-github-request-id': 'A:B' } });
+  const { server, port } = await startServer({ token: 'secret-token', fetch: upstream });
+  t.after(() => server.close());
+  const answer = await servedFrom(port)(`/api/github?url=${encodeURIComponent('https://api.github.com/users/JetBrains')}`, { headers: { 'X-Skill-Atlas': '1' } });
+  assert.equal(answer.status, 429);
+  for (const [name, value] of Object.entries(limits)) assert.equal(answer.headers.get(name), value, name);
+  assert.equal(answer.headers.get('x-github-request-id'), null, 'only the rate limit headers');
+});
+
 test('serve: /api/github refuses requests another site could make (no X-Skill-Atlas header, or a foreign Host)', async (t) => {
   const upstream = github(EXAMPLE_SEARCH);
   const { server, port } = await startServer({ token: 'secret-token', fetch: upstream.fetch });

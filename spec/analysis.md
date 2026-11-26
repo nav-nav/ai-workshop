@@ -12,11 +12,13 @@ Skill: id = `repo:path`, name, description, commit
 - The link pins the *scanned commit*
 - Malformed front matter → a *warning*, the scan goes on
 - Unreachable repository → a clear message, exit code 1
+- GitHub asks to wait (`Retry-After`, or a used-up limit that resets within *2 minutes*) → the scan waits and asks again, up to 10 times; a longer wait, or none given → the rate limit message
 ## Organizations
 - **One code search** over all its repositories: needs `GITHUB_TOKEN`; without it → a clear message, exit code 1, *no request*
 - Each repository with a `SKILL.md` is scanned as above, its links pinned to *its own* default branch's commit; the others (a lowercase `skill.md`) are *left out*
 - Unknown organization or user → a clear message, exit code 1
 - Code search lists at most *1000 files*: more → a warning; a search that timed out → a warning
+- Code search allows only a few requests a minute: an organization with several pages of results (JetBrains: 6) waits for GitHub between them
 - A repository's warnings start with its id
 ## Checked on
 Recorded GitHub answers, both with and without a token (`npm run record` records them again):

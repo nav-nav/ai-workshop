@@ -17,3 +17,4 @@ JetBrains/Exposed · 2 skills
 ```
 - Sorted by **name**; the description's *first sentence*
 - `also in <paths>` for copies; warnings go to *stderr*
+- While GitHub asks to wait: `GitHub asks to wait <n> s (rate limit); waiting…` on *stderr*

@@ -16,6 +16,11 @@ export type GitHubOptions = {
    * `set GITHUB_TOKEN` by default.
    */
   rateLimitAdvice?: string;
+  /**
+   * Waits before a request is sent again, when GitHub asks to (`Retry-After`, or a search limit
+   * that resets within a minute or two); a timer by default. The CLI also says it is waiting.
+   */
+  wait?: (seconds: number) => Promise<void>;
 };
 
 const API = 'https://api.github.com';
@@ -164,7 +169,27 @@ function files(tree: Tree): string[] {
 
 type Client = ReturnType<typeof client>;
 
-function client({ fetch, token, authenticated, rateLimitAdvice = TOKEN_ADVICE }: GitHubOptions) {
+/** The longest wait GitHub may ask for before the scan gives up, and how many times in a row. */
+const MAX_WAIT_SECONDS = 120;
+const MAX_RETRIES = 10;
+
+const sleep = (seconds: number) => new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000));
+
+/**
+ * How long GitHub asks to wait before the request is sent again, if it does: a secondary rate
+ * limit answers `Retry-After`; a used-up primary limit, the time it resets at. Code search allows
+ * only a few requests a minute, so an organization's pages of results soon run into both.
+ */
+export function retryDelay(response: Response, now = Date.now()): number | undefined {
+  if (response.status !== 403 && response.status !== 429) return undefined;
+  const after = Number(response.headers.get('retry-after'));
+  if (after > 0) return after;
+  const reset = Number(response.headers.get('x-ratelimit-reset'));
+  if (response.headers.get('x-ratelimit-remaining') === '0' && reset > 0) return Math.max(1, Math.ceil(reset - now / 1000));
+  return undefined;
+}
+
+function client({ fetch, token, authenticated, rateLimitAdvice = TOKEN_ADVICE, wait = sleep }: GitHubOptions) {
   const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   const answers = new Map<string, Promise<unknown>>(); // the root tree is asked for once per skill root
@@ -178,13 +203,21 @@ function client({ fetch, token, authenticated, rateLimitAdvice = TOKEN_ADVICE }:
   }
 
   async function request(url: string, notFound: string): Promise<unknown> {
-    const response = await get(url, { headers });
+    let response = await get(url, { headers });
+    for (let retry = 0; retry < MAX_RETRIES; retry++) {
+      const delay = retryDelay(response);
+      if (delay === undefined || delay > MAX_WAIT_SECONDS) break;
+      await response.body?.cancel();
+      await wait(delay);
+      response = await get(url, { headers });
+    }
     if (response.ok) return response.json();
     const body: unknown = await response.json().catch(() => undefined);
     const message = (body as { message?: unknown } | undefined)?.message;
     const text = typeof message === 'string' ? message : '';
     if (response.status === 404) throw new AtlasError(notFound);
-    if ((response.status === 403 || response.status === 429) && /rate limit/i.test(text)) {
+    // 429 is always a rate limit; its message may only say "try again in 24s".
+    if (response.status === 429 || (response.status === 403 && /rate limit/i.test(text))) {
       throw new AtlasError(`GitHub rate limit reached; ${token || authenticated ? 'try again in a minute' : rateLimitAdvice}`);
     }
     if (response.status === 401) throw new AtlasError('GitHub rejected the token in GITHUB_TOKEN');

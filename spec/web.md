@@ -17,7 +17,7 @@ It listens on `127.0.0.1` only (`HOST` and `PORT` override). It keeps serving un
 ## GITHUB_TOKEN
 `GITHUB_TOKEN`, optional, set where `npm run serve` runs (for the **Web UI** run configuration: in its environment variables, or the IDE's): a higher GitHub rate limit, and code search, as in the CLI. The page cannot read environment variables, so:
 - `GET /api/config` → `{"token": true | false}`: whether the server has one; *never the token*. The page asks before every scan.
-- `GET /api/github?url=<GitHub URL>` → GitHub's answer, status and body. The server adds `Authorization: Bearer $GITHUB_TOKEN` for `api.github.com`; raw files go without it, as in the CLI.
+- `GET /api/github?url=<GitHub URL>` → GitHub's answer, status and body, and how long it asks to wait (`Retry-After`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`), so the page waits as the CLI does. The server adds `Authorization: Bearer $GITHUB_TOKEN` for `api.github.com`; raw files go without it, as in the CLI.
   - Only `https://api.github.com/…` and `https://raw.githubusercontent.com/…`; any other URL → 400.
   - Only with the `X-Skill-Atlas: 1` header and a `Host` that is `localhost` or an IP address → else 403, so another site open in the browser cannot use the token (cross-site requests, DNS rebinding). With `HOST` set beyond `127.0.0.1`, whoever reaches the server can.
 - Rate limit: with the server's token, "GitHub rate limit reached; try again in a minute"; without, "GitHub rate limit reached; start npm run serve with GITHUB_TOKEN set".

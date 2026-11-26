@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { openGitHub, parseGitHubOrganizationUrl, parseGitHubUrl } from '../src/core/github.ts';
+import { openGitHub, openGitHubOrganization, parseGitHubOrganizationUrl, parseGitHubUrl, retryDelay, type Fetch } from '../src/core/github.ts';
+import { scanOrganization } from '../src/core/scan.ts';
 import { parseSkill } from '../src/core/parse.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
 import { atlas, CLI, EXAMPLE_COMMIT, FIXTURE, NOTES_COMMIT, ORGANIZATION } from './helpers.ts';
@@ -166,4 +167,57 @@ test('scan <organization> beyond what code search lists, or before it timed out 
 test('help names organizations', async () => {
   const help = await atlas(['help']);
   assert.match(help.stdout, /scan <GitHub URL \| directory> +find every SKILL\.md in a repository, or in every repository\n +of a GitHub organization/);
+});
+
+// Code search allows a few requests a minute; an organization's pages of results run into it.
+const SEARCH_PAGE = 'https://api.github.com/search/code?q=filename:SKILL.md+user:JetBrains&per_page=100&page=1';
+
+/** ORGANIZATION, but the search answers 429 with these headers the first `times` times. */
+function throttled(headers: Record<string, string>, times = 1) {
+  const answer = replay(ORGANIZATION);
+  let left = times;
+  const fetch: Fetch = async (url, init) => {
+    if (url === SEARCH_PAGE && left-- > 0) return new Response(JSON.stringify({ message: 'try again in 40.1s' }), { status: 429, headers });
+    return answer(url, init);
+  };
+  return fetch;
+}
+
+test('GitHub asks to wait (Retry-After) → the scan waits that long, asks again and goes on', async () => {
+  const waits: number[] = [];
+  const wait = async (seconds: number) => void waits.push(seconds);
+  const source = await openGitHubOrganization('https://github.com/JetBrains', { fetch: throttled({ 'Retry-After': '40' }, 2), token: 'test', wait });
+  const result = await scanOrganization(source);
+  assert.deepEqual(waits, [40, 40]);
+  assert.deepEqual(result.repositories.map((r) => r.repository.id), ['JetBrains/example', 'JetBrains/notes']);
+});
+
+test('GitHub asks to wait more than 10 times in a row → the rate limit message', async () => {
+  const waits: number[] = [];
+  const wait = async (seconds: number) => void waits.push(seconds);
+  await assert.rejects(openGitHubOrganization('https://github.com/JetBrains', { fetch: throttled({ 'Retry-After': '1' }, 11), token: 'test', wait }), {
+    message: 'GitHub rate limit reached; try again in a minute',
+  });
+  assert.equal(waits.length, 10);
+});
+
+test('GitHub asks to wait too long, or never says how long → no wait, the rate limit message', async () => {
+  for (const headers of [{ 'Retry-After': '3600' }, {}] as Record<string, string>[]) {
+    const waits: number[] = [];
+    const wait = async (seconds: number) => void waits.push(seconds);
+    await assert.rejects(openGitHubOrganization('https://github.com/JetBrains', { fetch: throttled(headers), token: 'test', wait }), {
+      message: 'GitHub rate limit reached; try again in a minute',
+    });
+    assert.deepEqual(waits, [], JSON.stringify(headers));
+  }
+});
+
+test('retryDelay: Retry-After, else the reset of a used-up limit; nothing for other answers', () => {
+  const now = 1_000_000_000_000;
+  const answer = (status: number, headers: Record<string, string>) => new Response(null, { status, headers });
+  assert.equal(retryDelay(answer(403, { 'Retry-After': '30' }), now), 30);
+  assert.equal(retryDelay(answer(403, { 'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': String(now / 1000 + 42) }), now), 42);
+  assert.equal(retryDelay(answer(429, { 'X-RateLimit-Remaining': '3', 'X-RateLimit-Reset': String(now / 1000 + 42) }), now), undefined);
+  assert.equal(retryDelay(answer(404, { 'Retry-After': '30' }), now), undefined);
+  assert.equal(retryDelay(answer(200, {}), now), undefined);
 });

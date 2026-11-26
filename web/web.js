@@ -6509,7 +6509,18 @@ async function directory(github, id, sha, path) {
 function files(tree) {
   return tree.tree.filter((item) => item.type === "blob" && item.mode !== "120000").map((item) => item.path);
 }
-function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = TOKEN_ADVICE }) {
+var MAX_WAIT_SECONDS = 120;
+var MAX_RETRIES = 10;
+var sleep = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1e3));
+function retryDelay(response, now = Date.now()) {
+  if (response.status !== 403 && response.status !== 429) return void 0;
+  const after = Number(response.headers.get("retry-after"));
+  if (after > 0) return after;
+  const reset = Number(response.headers.get("x-ratelimit-reset"));
+  if (response.headers.get("x-ratelimit-remaining") === "0" && reset > 0) return Math.max(1, Math.ceil(reset - now / 1e3));
+  return void 0;
+}
+function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = TOKEN_ADVICE, wait = sleep }) {
   const headers = { Accept: "application/vnd.github+json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   const answers = /* @__PURE__ */ new Map();
@@ -6521,13 +6532,20 @@ function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = TOKEN_A
     }
   }
   async function request(url, notFound) {
-    const response = await get(url, { headers });
+    let response = await get(url, { headers });
+    for (let retry = 0; retry < MAX_RETRIES; retry++) {
+      const delay = retryDelay(response);
+      if (delay === void 0 || delay > MAX_WAIT_SECONDS) break;
+      await response.body?.cancel();
+      await wait(delay);
+      response = await get(url, { headers });
+    }
     if (response.ok) return response.json();
     const body = await response.json().catch(() => void 0);
     const message = body?.message;
     const text = typeof message === "string" ? message : "";
     if (response.status === 404) throw new AtlasError(notFound);
-    if ((response.status === 403 || response.status === 429) && /rate limit/i.test(text)) {
+    if (response.status === 429 || response.status === 403 && /rate limit/i.test(text)) {
       throw new AtlasError(`GitHub rate limit reached; ${token || authenticated ? "try again in a minute" : rateLimitAdvice}`);
     }
     if (response.status === 401) throw new AtlasError("GitHub rejected the token in GITHUB_TOKEN");
