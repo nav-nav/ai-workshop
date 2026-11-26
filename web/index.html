@@ -64,6 +64,20 @@
     .status.loading { color: #6e7781; }
     .status.error { color: #d1242f; }
 
+    .filter {
+      width: 100%;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.875rem;
+      border: 1px solid #d1d9e0;
+      border-radius: 6px;
+      background: #fff;
+      outline: none;
+      margin-bottom: 1rem;
+    }
+
+    .filter:focus { border-color: #0969da; box-shadow: 0 0 0 3px rgba(9,105,218,0.15); }
+    .filter::placeholder { color: #6e7781; }
+
     .repo-header {
       display: flex;
       align-items: baseline;
@@ -138,6 +152,7 @@
       <button type="submit">Scan</button>
     </form>
     <div id="status" class="status"></div>
+    <input id="filter" type="text" class="filter" placeholder="Filter skills…" hidden>
     <div id="results"></div>
   </div>
   <script type="module" src="web.js"></script>

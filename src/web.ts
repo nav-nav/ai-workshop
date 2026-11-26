@@ -4,6 +4,7 @@ const backend = createBrowserBackend();
 
 const form = document.getElementById('scan-form') as HTMLFormElement;
 const input = document.getElementById('repo-url') as HTMLInputElement;
+const filter = document.getElementById('filter') as HTMLInputElement;
 const status = document.getElementById('status') as HTMLElement;
 const results = document.getElementById('results') as HTMLElement;
 
@@ -15,6 +16,8 @@ form.addEventListener('submit', async (e) => {
   status.textContent = 'Scanning…';
   status.className = 'status loading';
   results.innerHTML = '';
+  filter.value = '';
+  filter.hidden = true;
 
   try {
     const result = await backend.scan(url);
@@ -24,6 +27,16 @@ form.addEventListener('submit', async (e) => {
   } catch (error) {
     status.textContent = error instanceof Error ? error.message : String(error);
     status.className = 'status error';
+  }
+});
+
+filter.addEventListener('input', () => {
+  const query = filter.value.toLowerCase();
+  const cards = results.querySelectorAll('.skill-card') as NodeListOf<HTMLElement>;
+  for (const card of cards) {
+    const name = card.dataset.name ?? '';
+    const description = card.dataset.description ?? '';
+    card.hidden = !!query && !name.includes(query) && !description.includes(query);
   }
 });
 
@@ -54,11 +67,15 @@ function render(result: WebScanResult) {
     return;
   }
 
+  filter.hidden = false;
+
   const list = document.createElement('div');
   list.className = 'skills';
   for (const skill of result.skills) {
-    const card = document.createElement('details');
+    const card = document.createElement('details') as HTMLDetailsElement;
     card.className = 'skill-card';
+    card.dataset.name = skill.name.toLowerCase();
+    card.dataset.description = (skill.description ?? '').toLowerCase();
     const summary = document.createElement('summary');
     summary.innerHTML = `<strong>${esc(skill.name)}</strong>${skill.description ? ` — ${esc(skill.description)}` : ''}`;
     card.appendChild(summary);
