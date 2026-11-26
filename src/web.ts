@@ -1,4 +1,4 @@
-import { createBrowserBackend, type WebScanResult } from './browser.ts';
+import { createBrowserBackend, type WebOwnerResult, type WebScanResult } from './browser.ts';
 
 const backend = createBrowserBackend();
 
@@ -38,36 +38,65 @@ filter.addEventListener('input', () => {
     const description = card.dataset.description ?? '';
     card.hidden = !!query && !name.includes(query) && !description.includes(query);
   }
+  // An owner's scan: a repository without a matching skill is hidden with its cards.
+  const groups = results.querySelectorAll('.repo-group') as NodeListOf<HTMLElement>;
+  for (const group of groups) {
+    const groupCards = [...(group.querySelectorAll('.skill-card') as NodeListOf<HTMLElement>)];
+    group.hidden = !!query && groupCards.every((card) => card.hidden);
+  }
 });
 
-function render(result: WebScanResult) {
+function render(result: WebScanResult | WebOwnerResult) {
+  if ('owner' in result) return renderOwner(result);
+  if (renderRepository(results, result, 'h2') > 0) filter.hidden = false;
+}
+
+/** The owner, then each of its repositories with skills, as a group the filter can hide. */
+function renderOwner(result: WebOwnerResult) {
+  const repositories = result.repositories.length;
+  const skills = result.repositories.reduce((sum, repository) => sum + repository.skills.length, 0);
   const header = document.createElement('div');
   header.className = 'repo-header';
-  const count = result.skills.length;
-  header.innerHTML = `<h2><a href="${esc(result.repository.url)}" target="_blank" rel="noopener">${esc(result.repository.id)}</a></h2>
-    <span class="skill-count">${count} ${count === 1 ? 'skill' : 'skills'}</span>`;
+  header.innerHTML = `<h2><a href="${esc(result.owner.url)}" target="_blank" rel="noopener">${esc(result.owner.login)}</a></h2>
+    <span class="skill-count">${count(repositories, 'repository', 'repositories')} · ${count(skills, 'skill', 'skills')}</span>`;
   results.appendChild(header);
+  renderWarnings(results, result.warnings);
 
-  if (result.warnings.length > 0) {
-    const warnings = document.createElement('div');
-    warnings.className = 'warnings';
-    for (const w of result.warnings) {
-      const p = document.createElement('p');
-      p.textContent = `⚠ ${w}`;
-      warnings.appendChild(p);
-    }
-    results.appendChild(warnings);
-  }
-
-  if (count === 0) {
+  if (repositories === 0) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = 'No SKILL.md files found in this repository.';
+    const whose = result.owner.type === 'Organization' ? "this organization's" : "this user's";
+    empty.textContent = `No SKILL.md files found in ${whose} repositories.`;
     results.appendChild(empty);
     return;
   }
 
-  filter.hidden = false;
+  for (const repository of result.repositories) {
+    const group = document.createElement('section');
+    group.className = 'repo-group';
+    renderRepository(group, repository, 'h3');
+    results.appendChild(group);
+  }
+  if (skills > 0) filter.hidden = false;
+}
+
+/** One repository's header, warnings and skill cards; returns how many skills it has. */
+function renderRepository(container: HTMLElement, result: WebScanResult, heading: 'h2' | 'h3'): number {
+  const header = document.createElement('div');
+  header.className = 'repo-header';
+  const skills = result.skills.length;
+  header.innerHTML = `<${heading}><a href="${esc(result.repository.url)}" target="_blank" rel="noopener">${esc(result.repository.id)}</a></${heading}>
+    <span class="skill-count">${count(skills, 'skill', 'skills')}</span>`;
+  container.appendChild(header);
+  renderWarnings(container, result.warnings);
+
+  if (skills === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = 'No SKILL.md files found in this repository.';
+    container.appendChild(empty);
+    return 0;
+  }
 
   const list = document.createElement('div');
   list.className = 'skills';
@@ -97,7 +126,24 @@ function render(result: WebScanResult) {
 
     list.appendChild(card);
   }
-  results.appendChild(list);
+  container.appendChild(list);
+  return skills;
+}
+
+function renderWarnings(container: HTMLElement, warnings: string[]) {
+  if (warnings.length === 0) return;
+  const element = document.createElement('div');
+  element.className = 'warnings';
+  for (const w of warnings) {
+    const p = document.createElement('p');
+    p.textContent = `⚠ ${w}`;
+    element.appendChild(p);
+  }
+  container.appendChild(element);
+}
+
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
 }
 
 function esc(text: string): string {

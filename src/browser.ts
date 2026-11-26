@@ -2,9 +2,9 @@
 // server that served the page, which adds its GITHUB_TOKEN (src/serve.ts); without that server,
 // directly and without a token. No Node APIs here.
 import { run } from './commands.ts';
-import { openGitHub, type Fetch, type GitHubOptions } from './core/github.ts';
-import { skillLink, type Repository } from './core/model.ts';
-import { scan, type ScanResult } from './core/scan.ts';
+import { openGitHubUrl, type Fetch, type GitHubOptions } from './core/github.ts';
+import { skillLink, type Owner, type Repository } from './core/model.ts';
+import { scan, scanOwner, type ScanResult } from './core/scan.ts';
 
 export type BrowserOptions = {
   /** The page's own fetch by default: the server that served the page, and live GitHub. */
@@ -39,10 +39,18 @@ export type WebScanResult = {
   warnings: string[];
 };
 
+/** An organization's or user's repositories that have skills, each as one repository's scan. */
+export type WebOwnerResult = {
+  owner: Owner;
+  repositories: WebScanResult[];
+  /** About the owner's scan as a whole; each repository has its own. */
+  warnings: string[];
+};
+
 export function createBrowserBackend(options: BrowserOptions = {}) {
   const live = options.fetch ?? ((url, init) => fetch(url, init));
   // Asked on every scan, so a server restarted with a token is used without reloading the page.
-  const open = async (input: string) => openGitHub(input, await connect(live));
+  const open = async (input: string) => openGitHubUrl(input, await connect(live));
 
   return {
     /** Runs a typed command line, such as `skill-atlas scan <URL>`, and returns what it printed. */
@@ -57,20 +65,29 @@ export function createBrowserBackend(options: BrowserOptions = {}) {
       return output.join('\n');
     },
 
-    /** Scans a GitHub URL and returns structured results with SKILL.md bodies. */
-    async scan(url: string): Promise<WebScanResult> {
-      const result = await scan(await open(url));
-      const skills: WebSkill[] = result.skills.map((skill) => ({
-        name: skill.name,
-        description: skill.description,
-        link: skillLink(result.repository, skill),
-        path: skill.path,
-        copies: skill.copies,
-        body: skill.body ?? '',
-      }));
-      return { repository: result.repository, skills, warnings: result.warnings };
+    /**
+     * Scans a GitHub repository URL, or an organization's or user's, and returns structured
+     * results with SKILL.md bodies.
+     */
+    async scan(url: string): Promise<WebScanResult | WebOwnerResult> {
+      const opened = await open(url);
+      if (!('sources' in opened)) return webResult(await scan(opened));
+      const result = await scanOwner(opened);
+      return { owner: result.owner, repositories: result.repositories.map(webResult), warnings: result.warnings };
     },
   };
+}
+
+function webResult(result: ScanResult): WebScanResult {
+  const skills: WebSkill[] = result.skills.map((skill) => ({
+    name: skill.name,
+    description: skill.description,
+    link: skillLink(result.repository, skill),
+    path: skill.path,
+    copies: skill.copies,
+    body: skill.body ?? '',
+  }));
+  return { repository: result.repository, skills, warnings: result.warnings };
 }
 
 /** Through the server that served the page, if there is one; otherwise straight to GitHub. */

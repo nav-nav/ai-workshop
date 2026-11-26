@@ -8,8 +8,8 @@ function skillLink(repository, skill) {
   return skill.commit ? `${repository.url}/blob/${skill.commit}/${path}` : `${repository.url}/${path}`;
 }
 function sortSkills(skills) {
-  const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-  return [...skills].sort((a, b) => compare(a.name, b.name) || compare(a.path, b.path));
+  const compare2 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  return [...skills].sort((a, b) => compare2(a.name, b.name) || compare2(a.path, b.path));
 }
 
 // src/core/find.ts
@@ -309,26 +309,26 @@ var Directives = class _Directives {
    * @returns Resolved tag, which may also be the non-specific tag `'!'` or a
    *   `'!local'` tag, or `null` if unresolvable.
    */
-  tagName(source, onError) {
-    if (source === "!")
+  tagName(source2, onError) {
+    if (source2 === "!")
       return "!";
-    if (source[0] !== "!") {
-      onError(`Not a valid tag: ${source}`);
+    if (source2[0] !== "!") {
+      onError(`Not a valid tag: ${source2}`);
       return null;
     }
-    if (source[1] === "<") {
-      const verbatim = source.slice(2, -1);
+    if (source2[1] === "<") {
+      const verbatim = source2.slice(2, -1);
       if (verbatim === "!" || verbatim === "!!") {
-        onError(`Verbatim tags aren't resolved, so ${source} is invalid.`);
+        onError(`Verbatim tags aren't resolved, so ${source2} is invalid.`);
         return null;
       }
-      if (source[source.length - 1] !== ">")
+      if (source2[source2.length - 1] !== ">")
         onError("Verbatim tags must end with a >");
       return verbatim;
     }
-    const [, handle, suffix] = source.match(/^(.*!)([^!]*)$/s);
+    const [, handle, suffix] = source2.match(/^(.*!)([^!]*)$/s);
     if (!suffix)
-      onError(`The ${source} tag has no suffix`);
+      onError(`The ${source2} tag has no suffix`);
     const prefix = this.tags[handle];
     if (prefix) {
       try {
@@ -339,8 +339,8 @@ var Directives = class _Directives {
       }
     }
     if (handle === "!")
-      return source;
-    onError(`Could not resolve tag: ${source}`);
+      return source2;
+    onError(`Could not resolve tag: ${source2}`);
     return null;
   }
   /**
@@ -410,8 +410,8 @@ function createNodeAnchors(doc, prefix) {
   const sourceObjects = /* @__PURE__ */ new Map();
   let prevAnchors = null;
   return {
-    onAnchor: (source) => {
-      aliasObjects.push(source);
+    onAnchor: (source2) => {
+      aliasObjects.push(source2);
       prevAnchors ?? (prevAnchors = anchorNames(doc));
       const anchor = findNewAnchor(prefix, prevAnchors);
       prevAnchors.add(anchor);
@@ -423,13 +423,13 @@ function createNodeAnchors(doc, prefix) {
      * the nodes have been created.
      */
     setAnchors: () => {
-      for (const source of aliasObjects) {
-        const ref = sourceObjects.get(source);
+      for (const source2 of aliasObjects) {
+        const ref = sourceObjects.get(source2);
         if (typeof ref === "object" && ref.anchor && (isScalar(ref.node) || isCollection(ref.node))) {
           ref.node.anchor = ref.anchor;
         } else {
           const error = new Error("Failed to resolve repeated object (this should not happen)");
-          error.source = source;
+          error.source = source2;
           throw error;
         }
       }
@@ -531,17 +531,17 @@ var NodeBase = class {
     };
     const res = toJS(this, "", ctx);
     if (typeof onAnchor === "function")
-      for (const { count, res: res2 } of ctx.anchors.values())
-        onAnchor(res2, count);
+      for (const { count: count3, res: res2 } of ctx.anchors.values())
+        onAnchor(res2, count3);
     return typeof reviver === "function" ? applyReviver(reviver, { "": res }, "", res) : res;
   }
 };
 
 // node_modules/yaml/browser/dist/nodes/Alias.js
 var Alias = class extends NodeBase {
-  constructor(source) {
+  constructor(source2) {
     super(ALIAS);
-    this.source = source;
+    this.source = source2;
     Object.defineProperty(this, "tag", {
       set() {
         throw new Error("Alias nodes cannot have tags");
@@ -602,12 +602,12 @@ var Alias = class extends NodeBase {
   toJSON(_arg, ctx) {
     if (!ctx)
       return { source: this.source };
-    const source = this.resolve(ctx.doc, ctx);
-    if (!source) {
+    const source2 = this.resolve(ctx.doc, ctx);
+    if (!source2) {
       const msg = `Unresolved alias (the anchor must be set before the alias): ${this.source}`;
       throw new ReferenceError(msg);
     }
-    return ctx.anchors.get(source).res;
+    return ctx.anchors.get(source2).res;
   }
   toString(ctx, _onComment, _onChompKeep) {
     const src = `*${this.source}`;
@@ -625,17 +625,17 @@ var Alias = class extends NodeBase {
 };
 function getAliasCount(doc, node, anchors) {
   if (isAlias(node)) {
-    const source = node.resolve(doc);
-    const anchor = anchors && source && anchors.get(source);
+    const source2 = node.resolve(doc);
+    const anchor = anchors && source2 && anchors.get(source2);
     return anchor ? anchor.count * anchor.aliasCount : 0;
   } else if (isCollection(node)) {
-    let count = 0;
+    let count3 = 0;
     for (const item of node.items) {
       const c = getAliasCount(doc, item, anchors);
-      if (c > count)
-        count = c;
+      if (c > count3)
+        count3 = c;
     }
-    return count;
+    return count3;
   } else if (isPair(node)) {
     const kc = getAliasCount(doc, node.key, anchors);
     const vc = getAliasCount(doc, node.value, anchors);
@@ -1530,21 +1530,21 @@ var merge = {
 };
 var isMergeKey = (ctx, key) => (merge.identify(key) || isScalar(key) && (!key.type || key.type === Scalar.PLAIN) && merge.identify(key.value)) && ctx?.doc.schema.tags.some((tag) => tag.tag === merge.tag && tag.default);
 function addMergeToJSMap(ctx, map2, value) {
-  const source = resolveAliasValue(ctx, value);
-  if (isSeq(source))
-    for (const it of source.items)
+  const source2 = resolveAliasValue(ctx, value);
+  if (isSeq(source2))
+    for (const it of source2.items)
       mergeValue(ctx, map2, it);
-  else if (Array.isArray(source))
-    for (const it of source)
+  else if (Array.isArray(source2))
+    for (const it of source2)
       mergeValue(ctx, map2, it);
   else
-    mergeValue(ctx, map2, source);
+    mergeValue(ctx, map2, source2);
 }
 function mergeValue(ctx, map2, value) {
-  const source = resolveAliasValue(ctx, value);
-  if (!isMap(source))
+  const source2 = resolveAliasValue(ctx, value);
+  if (!isMap(source2))
     throw new Error("Merge sources must be maps or map aliases");
-  const srcMap = source.toJSON(null, ctx, Map);
+  const srcMap = source2.toJSON(null, ctx, Map);
   for (const [key, value2] of srcMap) {
     if (map2 instanceof Map) {
       if (!map2.has(key))
@@ -2073,7 +2073,7 @@ var nullTag = {
   tag: "tag:yaml.org,2002:null",
   test: /^(?:~|[Nn]ull|NULL)?$/,
   resolve: () => new Scalar(null),
-  stringify: ({ source }, ctx) => typeof source === "string" && nullTag.test.test(source) ? source : ctx.options.nullStr
+  stringify: ({ source: source2 }, ctx) => typeof source2 === "string" && nullTag.test.test(source2) ? source2 : ctx.options.nullStr
 };
 
 // node_modules/yaml/browser/dist/schema/core/bool.js
@@ -2083,11 +2083,11 @@ var boolTag = {
   tag: "tag:yaml.org,2002:bool",
   test: /^(?:[Tt]rue|TRUE|[Ff]alse|FALSE)$/,
   resolve: (str) => new Scalar(str[0] === "t" || str[0] === "T"),
-  stringify({ source, value }, ctx) {
-    if (source && boolTag.test.test(source)) {
-      const sv = source[0] === "t" || source[0] === "T";
+  stringify({ source: source2, value }, ctx) {
+    if (source2 && boolTag.test.test(source2)) {
+      const sv = source2[0] === "t" || source2[0] === "T";
       if (value === sv)
-        return source;
+        return source2;
     }
     return value ? ctx.options.trueStr : ctx.options.falseStr;
   }
@@ -2445,10 +2445,10 @@ var omap = {
 };
 
 // node_modules/yaml/browser/dist/schema/yaml-1.1/bool.js
-function boolStringify({ value, source }, ctx) {
+function boolStringify({ value, source: source2 }, ctx) {
   const boolObj = value ? trueTag : falseTag;
-  if (source && boolObj.test.test(source))
-    return source;
+  if (source2 && boolObj.test.test(source2))
+    return source2;
   return value ? ctx.options.trueStr : ctx.options.falseStr;
 }
 var trueTag = {
@@ -3184,8 +3184,8 @@ var Document = class _Document {
     };
     const res = toJS(this.contents, jsonArg ?? "", ctx);
     if (typeof onAnchor === "function")
-      for (const { count, res: res2 } of ctx.anchors.values())
-        onAnchor(res2, count);
+      for (const { count: count3, res: res2 } of ctx.anchors.values())
+        onAnchor(res2, count3);
     return typeof reviver === "function" ? applyReviver(reviver, { "": res }, "", res) : res;
   }
   /**
@@ -3256,12 +3256,12 @@ var prettifyError = (src, lc) => (error) => {
     lineStr = prev + lineStr;
   }
   if (/[^ ]/.test(lineStr)) {
-    let count = 1;
+    let count3 = 1;
     const end = error.linePos[1];
     if (end?.line === line && end.col > col) {
-      count = Math.max(1, Math.min(end.col - col, 80 - ci));
+      count3 = Math.max(1, Math.min(end.col - col, 80 - ci));
     }
-    const pointer = " ".repeat(ci) + "^".repeat(count);
+    const pointer = " ".repeat(ci) + "^".repeat(count3);
     error.message += `:
 
 ${lineStr}
@@ -3446,12 +3446,12 @@ function flowIndentCheck(indent, fc, onError) {
 }
 
 // node_modules/yaml/browser/dist/compose/util-map-includes.js
-function mapIncludes(ctx, items, search) {
+function mapIncludes(ctx, items, search2) {
   const { uniqueKeys } = ctx.options;
   if (uniqueKeys === false)
     return false;
   const isEqual = typeof uniqueKeys === "function" ? uniqueKeys : (a, b) => a === b || isScalar(a) && isScalar(b) && a.value === b.value;
-  return items.some((pair) => isEqual(pair.key, search));
+  return items.some((pair) => isEqual(pair.key, search2));
 }
 
 // node_modules/yaml/browser/dist/compose/resolve-block-map.js
@@ -3599,7 +3599,7 @@ function resolveEnd(end, offset, reqSpace, onError) {
     let hasSpace = false;
     let sep = "";
     for (const token of end) {
-      const { source, type } = token;
+      const { source: source2, type } = token;
       switch (type) {
         case "space":
           hasSpace = true;
@@ -3607,7 +3607,7 @@ function resolveEnd(end, offset, reqSpace, onError) {
         case "comment": {
           if (reqSpace && !hasSpace)
             onError(token, "MISSING_CHAR", "Comments must be separated from other tokens by white space characters");
-          const cb = source.substring(1) || " ";
+          const cb = source2.substring(1) || " ";
           if (!comment)
             comment = cb;
           else
@@ -3617,13 +3617,13 @@ function resolveEnd(end, offset, reqSpace, onError) {
         }
         case "newline":
           if (comment)
-            sep += source;
+            sep += source2;
           hasSpace = true;
           break;
         default:
           onError(token, "UNEXPECTED_TOKEN", `Unexpected ${type} at node end`);
       }
-      offset += source.length;
+      offset += source2.length;
     }
   }
   return { comment, offset };
@@ -3971,13 +3971,13 @@ function parseBlockScalarHeader({ offset, props }, strict, onError) {
     onError(props[0], "IMPOSSIBLE", "Block scalar header not found");
     return null;
   }
-  const { source } = props[0];
-  const mode = source[0];
+  const { source: source2 } = props[0];
+  const mode = source2[0];
   let indent = 0;
   let chomp = "";
   let error = -1;
-  for (let i = 1; i < source.length; ++i) {
-    const ch = source[i];
+  for (let i = 1; i < source2.length; ++i) {
+    const ch = source2[i];
     if (!chomp && (ch === "-" || ch === "+"))
       chomp = ch;
     else {
@@ -3989,10 +3989,10 @@ function parseBlockScalarHeader({ offset, props }, strict, onError) {
     }
   }
   if (error !== -1)
-    onError(error, "UNEXPECTED_TOKEN", `Block scalar header includes extra characters: ${source}`);
+    onError(error, "UNEXPECTED_TOKEN", `Block scalar header includes extra characters: ${source2}`);
   let hasSpace = false;
   let comment = "";
-  let length = source.length;
+  let length = source2.length;
   for (let i = 1; i < props.length; ++i) {
     const token = props[i];
     switch (token.type) {
@@ -4026,8 +4026,8 @@ function parseBlockScalarHeader({ offset, props }, strict, onError) {
   }
   return { mode, indent, chomp, comment, length };
 }
-function splitLines(source) {
-  const split = source.split(/\n( *)/);
+function splitLines(source2) {
+  const split = source2.split(/\n( *)/);
   const first = split[0];
   const m = first.match(/^( *)/);
   const line0 = m?.[1] ? [m[1], first.slice(m[1].length)] : ["", first];
@@ -4039,22 +4039,22 @@ function splitLines(source) {
 
 // node_modules/yaml/browser/dist/compose/resolve-flow-scalar.js
 function resolveFlowScalar(scalar, strict, onError) {
-  const { offset, type, source, end } = scalar;
+  const { offset, type, source: source2, end } = scalar;
   let _type;
   let value;
   const _onError = (rel, code, msg) => onError(offset + rel, code, msg);
   switch (type) {
     case "scalar":
       _type = Scalar.PLAIN;
-      value = plainValue(source, _onError);
+      value = plainValue(source2, _onError);
       break;
     case "single-quoted-scalar":
       _type = Scalar.QUOTE_SINGLE;
-      value = singleQuotedValue(source, _onError);
+      value = singleQuotedValue(source2, _onError);
       break;
     case "double-quoted-scalar":
       _type = Scalar.QUOTE_DOUBLE;
-      value = doubleQuotedValue(source, _onError);
+      value = doubleQuotedValue(source2, _onError);
       break;
     /* istanbul ignore next should not happen */
     default:
@@ -4063,10 +4063,10 @@ function resolveFlowScalar(scalar, strict, onError) {
         value: "",
         type: null,
         comment: "",
-        range: [offset, offset + source.length, offset + source.length]
+        range: [offset, offset + source2.length, offset + source2.length]
       };
   }
-  const valueEnd = offset + source.length;
+  const valueEnd = offset + source2.length;
   const re = resolveEnd(end, valueEnd, strict, onError);
   return {
     value,
@@ -4075,9 +4075,9 @@ function resolveFlowScalar(scalar, strict, onError) {
     range: [offset, valueEnd, re.offset]
   };
 }
-function plainValue(source, onError) {
+function plainValue(source2, onError) {
   let badChar = "";
-  switch (source[0]) {
+  switch (source2[0]) {
     /* istanbul ignore next should not happen */
     case "	":
       badChar = "a tab character";
@@ -4090,29 +4090,29 @@ function plainValue(source, onError) {
       break;
     case "|":
     case ">": {
-      badChar = `block scalar indicator ${source[0]}`;
+      badChar = `block scalar indicator ${source2[0]}`;
       break;
     }
     case "@":
     case "`": {
-      badChar = `reserved character ${source[0]}`;
+      badChar = `reserved character ${source2[0]}`;
       break;
     }
   }
   if (badChar)
     onError(0, "BAD_SCALAR_START", `Plain value cannot start with ${badChar}`);
-  return unfoldLines(source);
+  return unfoldLines(source2);
 }
-function singleQuotedValue(source, onError) {
-  if (source[source.length - 1] !== "'" || source.length === 1)
-    onError(source.length, "MISSING_CHAR", "Missing closing 'quote");
-  return unfoldLines(source.slice(1, -1)).replace(/''/g, "'");
+function singleQuotedValue(source2, onError) {
+  if (source2[source2.length - 1] !== "'" || source2.length === 1)
+    onError(source2.length, "MISSING_CHAR", "Missing closing 'quote");
+  return unfoldLines(source2.slice(1, -1)).replace(/''/g, "'");
 }
-function unfoldLines(source) {
+function unfoldLines(source2) {
   const line = /(.*?)\r?\n/sy;
-  let match = line.exec(source);
+  let match = line.exec(source2);
   if (!match)
-    return source;
+    return source2;
   let trimEnd, trimBoth;
   try {
     trimEnd = new RegExp("(?<![ 	])[ 	]+$");
@@ -4124,7 +4124,7 @@ function unfoldLines(source) {
   let res = match[1].replace(trimEnd, "");
   let sep = " ";
   let pos = line.lastIndex;
-  while (match = line.exec(source)) {
+  while (match = line.exec(source2)) {
     const lm = match[1].replace(trimBoth, "");
     if (lm === "") {
       if (sep === "\n")
@@ -4139,66 +4139,66 @@ function unfoldLines(source) {
   }
   const last = /[ \t]*(.*)/sy;
   last.lastIndex = pos;
-  match = last.exec(source);
+  match = last.exec(source2);
   return res + sep + (match?.[1] ?? "");
 }
-function doubleQuotedValue(source, onError) {
+function doubleQuotedValue(source2, onError) {
   let res = "";
-  for (let i = 1; i < source.length - 1; ++i) {
-    const ch = source[i];
-    if (ch === "\r" && source[i + 1] === "\n")
+  for (let i = 1; i < source2.length - 1; ++i) {
+    const ch = source2[i];
+    if (ch === "\r" && source2[i + 1] === "\n")
       continue;
     if (ch === "\n") {
-      const { fold, offset } = foldNewline(source, i);
+      const { fold, offset } = foldNewline(source2, i);
       res += fold;
       i = offset;
     } else if (ch === "\\") {
-      let next = source[++i];
+      let next = source2[++i];
       const cc = escapeCodes[next];
       if (cc)
         res += cc;
       else if (next === "\n") {
-        next = source[i + 1];
+        next = source2[i + 1];
         while (next === " " || next === "	")
-          next = source[++i + 1];
-      } else if (next === "\r" && source[i + 1] === "\n") {
-        next = source[++i + 1];
+          next = source2[++i + 1];
+      } else if (next === "\r" && source2[i + 1] === "\n") {
+        next = source2[++i + 1];
         while (next === " " || next === "	")
-          next = source[++i + 1];
+          next = source2[++i + 1];
       } else if (next === "x" || next === "u" || next === "U") {
         const length = next === "x" ? 2 : next === "u" ? 4 : 8;
-        res += parseCharCode(source, i + 1, length, onError);
+        res += parseCharCode(source2, i + 1, length, onError);
         i += length;
       } else {
-        const raw = source.substr(i - 1, 2);
+        const raw = source2.substr(i - 1, 2);
         onError(i - 1, "BAD_DQ_ESCAPE", `Invalid escape sequence ${raw}`);
         res += raw;
       }
     } else if (ch === " " || ch === "	") {
       const wsStart = i;
-      let next = source[i + 1];
+      let next = source2[i + 1];
       while (next === " " || next === "	")
-        next = source[++i + 1];
-      if (next !== "\n" && !(next === "\r" && source[i + 2] === "\n"))
-        res += i > wsStart ? source.slice(wsStart, i + 1) : ch;
+        next = source2[++i + 1];
+      if (next !== "\n" && !(next === "\r" && source2[i + 2] === "\n"))
+        res += i > wsStart ? source2.slice(wsStart, i + 1) : ch;
     } else {
       res += ch;
     }
   }
-  if (source[source.length - 1] !== '"' || source.length === 1)
-    onError(source.length, "MISSING_CHAR", 'Missing closing "quote');
+  if (source2[source2.length - 1] !== '"' || source2.length === 1)
+    onError(source2.length, "MISSING_CHAR", 'Missing closing "quote');
   return res;
 }
-function foldNewline(source, offset) {
+function foldNewline(source2, offset) {
   let fold = "";
-  let ch = source[offset + 1];
+  let ch = source2[offset + 1];
   while (ch === " " || ch === "	" || ch === "\n" || ch === "\r") {
-    if (ch === "\r" && source[offset + 2] !== "\n")
+    if (ch === "\r" && source2[offset + 2] !== "\n")
       break;
     if (ch === "\n")
       fold += "\n";
     offset += 1;
-    ch = source[offset + 1];
+    ch = source2[offset + 1];
   }
   if (!fold)
     fold = " ";
@@ -4237,14 +4237,14 @@ var escapeCodes = {
   "\\": "\\",
   "	": "	"
 };
-function parseCharCode(source, offset, length, onError) {
-  const cc = source.substr(offset, length);
+function parseCharCode(source2, offset, length, onError) {
+  const cc = source2.substr(offset, length);
   const ok = cc.length === length && /^[0-9a-fA-F]+$/.test(cc);
   const code = ok ? parseInt(cc, 16) : NaN;
   try {
     return String.fromCodePoint(code);
   } catch {
-    const raw = source.substr(offset - 2, length + 2);
+    const raw = source2.substr(offset - 2, length + 2);
     onError(offset - 2, "BAD_DQ_ESCAPE", `Invalid escape sequence ${raw}`);
     return raw;
   }
@@ -4424,13 +4424,13 @@ function composeEmptyNode(ctx, offset, before, pos, { spaceBefore, comment, anch
   }
   return node;
 }
-function composeAlias({ options }, { offset, source, end }, onError) {
-  const alias = new Alias(source.substring(1));
+function composeAlias({ options }, { offset, source: source2, end }, onError) {
+  const alias = new Alias(source2.substring(1));
   if (alias.source === "")
     onError(offset, "BAD_ALIAS", "Alias cannot be an empty string");
   if (alias.source.endsWith(":"))
-    onError(offset + source.length - 1, "BAD_ALIAS", "Alias ending in : is ambiguous", true);
-  const valueEnd = offset + source.length;
+    onError(offset + source2.length - 1, "BAD_ALIAS", "Alias ending in : is ambiguous", true);
+  const valueEnd = offset + source2.length;
   const re = resolveEnd(end, valueEnd, options.strict, onError);
   alias.range = [offset, valueEnd, re.offset];
   if (re.comment)
@@ -4477,18 +4477,18 @@ function getErrorPos(src) {
     return [src, src + 1];
   if (Array.isArray(src))
     return src.length === 2 ? src : [src[0], src[1]];
-  const { offset, source } = src;
-  return [offset, offset + (typeof source === "string" ? source.length : 1)];
+  const { offset, source: source2 } = src;
+  return [offset, offset + (typeof source2 === "string" ? source2.length : 1)];
 }
 function parsePrelude(prelude) {
   let comment = "";
   let atComment = false;
   let afterEmptyLine = false;
   for (let i = 0; i < prelude.length; ++i) {
-    const source = prelude[i];
-    switch (source[0]) {
+    const source2 = prelude[i];
+    switch (source2[0]) {
       case "#":
-        comment += (comment === "" ? "" : afterEmptyLine ? "\n\n" : "\n") + (source.substring(1) || " ");
+        comment += (comment === "" ? "" : afterEmptyLine ? "\n\n" : "\n") + (source2.substring(1) || " ");
         atComment = true;
         afterEmptyLine = false;
         break;
@@ -4512,8 +4512,8 @@ var Composer = class {
     this.prelude = [];
     this.errors = [];
     this.warnings = [];
-    this.onError = (source, code, message, warning) => {
-      const pos = getErrorPos(source);
+    this.onError = (source2, code, message, warning) => {
+      const pos = getErrorPos(source2);
       if (warning)
         this.warnings.push(new YAMLWarning(pos, code, message));
       else
@@ -4725,8 +4725,8 @@ var BOM = "\uFEFF";
 var DOCUMENT = "";
 var FLOW_END = "";
 var SCALAR2 = "";
-function tokenType(source) {
-  switch (source) {
+function tokenType(source2) {
+  switch (source2) {
     case BOM:
       return "byte-order-mark";
     case DOCUMENT:
@@ -4760,7 +4760,7 @@ function tokenType(source) {
     case ",":
       return "comma";
   }
-  switch (source[0]) {
+  switch (source2[0]) {
     case " ":
     case "	":
       return "space";
@@ -4823,11 +4823,11 @@ var Lexer = class {
    *
    * @returns A generator of lexical tokens
    */
-  *lex(source, incomplete = false) {
-    if (source) {
-      if (typeof source !== "string")
+  *lex(source2, incomplete = false) {
+    if (source2) {
+      if (typeof source2 !== "string")
         throw TypeError("source is not a string");
-      this.buffer = this.buffer ? this.buffer + source : source;
+      this.buffer = this.buffer ? this.buffer + source2 : source2;
       this.lineEndPos = null;
     }
     this.atEnd = !incomplete;
@@ -5457,12 +5457,12 @@ function getFirstKeyStartProps(prev) {
   }
   return prev.splice(i, prev.length);
 }
-function arrayPushArray(target, source) {
-  if (source.length < 1e5)
-    Array.prototype.push.apply(target, source);
+function arrayPushArray(target, source2) {
+  if (source2.length < 1e5)
+    Array.prototype.push.apply(target, source2);
   else
-    for (let i = 0; i < source.length; ++i)
-      target.push(source[i]);
+    for (let i = 0; i < source2.length; ++i)
+      target.push(source2[i]);
 }
 function fixFlowSeqItems(fc) {
   if (fc.start.type === "flow-seq-start") {
@@ -5508,10 +5508,10 @@ var Parser = class {
    *
    * @returns A generator of tokens representing each directive, document, and other structure.
    */
-  *parse(source, incomplete = false) {
+  *parse(source2, incomplete = false) {
     if (this.onNewLine && this.offset === 0)
       this.onNewLine(0);
-    for (const lexeme of this.lexer.lex(source, incomplete))
+    for (const lexeme of this.lexer.lex(source2, incomplete))
       yield* this.next(lexeme);
     if (!incomplete)
       yield* this.end();
@@ -5519,19 +5519,19 @@ var Parser = class {
   /**
    * Advance the parser by the `source` of one lexical token.
    */
-  *next(source) {
-    this.source = source;
+  *next(source2) {
+    this.source = source2;
     if (this.atScalar) {
       this.atScalar = false;
       yield* this.step();
-      this.offset += source.length;
+      this.offset += source2.length;
       return;
     }
-    const type = tokenType(source);
+    const type = tokenType(source2);
     if (!type) {
-      const message = `Not a YAML token: ${source}`;
-      yield* this.pop({ type: "error", offset: this.offset, message, source });
-      this.offset += source.length;
+      const message = `Not a YAML token: ${source2}`;
+      yield* this.pop({ type: "error", offset: this.offset, message, source: source2 });
+      this.offset += source2.length;
     } else if (type === "scalar") {
       this.atNewLine = false;
       this.atScalar = true;
@@ -5544,17 +5544,17 @@ var Parser = class {
           this.atNewLine = true;
           this.indent = 0;
           if (this.onNewLine)
-            this.onNewLine(this.offset + source.length);
+            this.onNewLine(this.offset + source2.length);
           break;
         case "space":
-          if (this.atNewLine && source[0] === " ")
-            this.indent += source.length;
+          if (this.atNewLine && source2[0] === " ")
+            this.indent += source2.length;
           break;
         case "explicit-key-ind":
         case "map-value-ind":
         case "seq-item-ind":
           if (this.atNewLine)
-            this.indent += source.length;
+            this.indent += source2.length;
           break;
         case "doc-mode":
         case "flow-error-end":
@@ -5562,7 +5562,7 @@ var Parser = class {
         default:
           this.atNewLine = false;
       }
-      this.offset += source.length;
+      this.offset += source2.length;
     }
   }
   /** Call at end of input to push out any remaining constructions */
@@ -6261,12 +6261,12 @@ function parseOptions(options) {
   const lineCounter = options.lineCounter || prettyErrors && new LineCounter() || null;
   return { lineCounter, prettyErrors };
 }
-function parseDocument(source, options = {}) {
+function parseDocument(source2, options = {}) {
   const { lineCounter, prettyErrors } = parseOptions(options);
   const parser = new Parser(lineCounter?.addNewLine);
   const composer = new Composer(options);
   let doc = null;
-  for (const _doc of composer.compose(parser.parse(source), true, source.length)) {
+  for (const _doc of composer.compose(parser.parse(source2), true, source2.length)) {
     if (!doc)
       doc = _doc;
     else if (doc.options.logLevel !== "silent") {
@@ -6275,8 +6275,8 @@ function parseDocument(source, options = {}) {
     }
   }
   if (prettyErrors && lineCounter) {
-    doc.errors.forEach(prettifyError(source, lineCounter));
-    doc.warnings.forEach(prettifyError(source, lineCounter));
+    doc.errors.forEach(prettifyError(source2, lineCounter));
+    doc.warnings.forEach(prettifyError(source2, lineCounter));
   }
   return doc;
 }
@@ -6309,27 +6309,46 @@ function trim(body) {
   return body.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
 }
 
+// src/core/pool.ts
+async function mapLimit(items, limit, fn) {
+  const results2 = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results2[index] = await fn(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results2;
+}
+
 // src/core/scan.ts
-async function scan(source) {
-  const files2 = findSkills(source.paths, source.repository.name);
-  const results2 = await Promise.all(files2.map((file) => readSkill(source, file)));
+var PARALLEL_REPOSITORIES = 4;
+async function scan(source2) {
+  const files2 = findSkills(source2.paths, source2.repository.name);
+  const results2 = await Promise.all(files2.map((file) => readSkill(source2, file)));
   return {
-    repository: source.repository,
+    repository: source2.repository,
     skills: sortSkills(results2.flatMap((result) => result.skill ? [result.skill] : [])),
-    warnings: [...source.warnings, ...results2.flatMap((result) => result.warning ? [result.warning] : [])]
+    warnings: [...source2.warnings, ...results2.flatMap((result) => result.warning ? [result.warning] : [])]
   };
 }
-async function readSkill(source, file) {
-  const bytes = await source.read(file.path);
+async function scanOwner(source2) {
+  const repositories = await mapLimit(source2.sources, PARALLEL_REPOSITORIES, scan);
+  return { owner: source2.owner, repositories, warnings: source2.warnings };
+}
+async function readSkill(source2, file) {
+  const bytes = await source2.read(file.path);
   if (!bytes) return { warning: `${file.path}: listed, but not found at the scanned commit; skipped` };
   const parsed = parseSkill(new TextDecoder().decode(bytes));
   const skill = {
-    id: `${source.repository.id}:${file.path}`,
-    repository: source.repository.id,
+    id: `${source2.repository.id}:${file.path}`,
+    repository: source2.repository.id,
     path: file.path,
     name: parsed.name ?? file.name,
     description: parsed.description,
-    commit: source.repository.commit,
+    commit: source2.repository.commit,
     copies: file.copies,
     body: parsed.body
   };
@@ -6339,7 +6358,8 @@ async function readSkill(source, file) {
 // src/commands.ts
 var usage = `Usage: skill-atlas <command>
 
-  scan <GitHub URL | directory>   find every SKILL.md in a repository and print it
+  scan <GitHub URL | directory>   find every SKILL.md in a repository, or in every
+                                  repository of a GitHub organization or user, and print it
   help                            show this help`;
 async function run(args, context) {
   const [command = "help", ...rest] = args;
@@ -6358,12 +6378,29 @@ ${usage}`);
 }
 async function scanCommand(args, context) {
   if (args.length !== 1) throw new AtlasError("Usage: skill-atlas scan <GitHub URL | directory>");
-  const result = await scan(await context.open(args[0]));
+  const opened = await context.open(args[0]);
+  if ("sources" in opened) return printOwner(await scanOwner(opened), context);
+  const result = await scan(opened);
   printRepository(result.repository, result.skills, context);
   for (const warning of result.warnings) context.error(`warning: ${warning}`);
 }
+function printOwner({ owner, repositories, warnings }, context) {
+  const skills = repositories.reduce((sum, result) => sum + result.skills.length, 0);
+  context.print(`${owner.login} \xB7 ${count(repositories.length, "repository", "repositories")} \xB7 ${count(skills, "skill", "skills")}`);
+  for (const result of repositories) {
+    context.print("");
+    printRepository(result.repository, result.skills, context);
+  }
+  for (const warning of warnings) context.error(`warning: ${warning}`);
+  for (const result of repositories) {
+    for (const warning of result.warnings) context.error(`warning: ${result.repository.id}: ${warning}`);
+  }
+}
+function count(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
+}
 function printRepository(repository, skills, { print }) {
-  print(`${repository.id} \xB7 ${skills.length} ${skills.length === 1 ? "skill" : "skills"}`);
+  print(`${repository.id} \xB7 ${count(skills.length, "skill", "skills")}`);
   for (const skill of skills) {
     print(skill.description ? `${skill.name} \u2014 ${firstSentence(skill.description)}` : skill.name);
     print(`  ${skillLink(repository, skill)}`);
@@ -6382,18 +6419,74 @@ function parseGitHubUrl(input2) {
   const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(input2.trim());
   return match ? { owner: match[1], repo: match[2] } : void 0;
 }
+function parseGitHubOwner(input2) {
+  const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/?$/i.exec(input2.trim());
+  return match ? { owner: match[1] } : void 0;
+}
+function openGitHubUrl(input2, options) {
+  return parseGitHubOwner(input2) ? openGitHubOwner(input2, options) : openGitHub(input2, options);
+}
 async function openGitHub(input2, options) {
   const name = parseGitHubUrl(input2);
   if (!name) throw new AtlasError(`Not a GitHub repository URL: ${input2}`);
   const github = client(options);
+  const { id, sha } = await resolve(github, `${name.owner}/${name.repo}`);
+  const warnings = [];
+  const paths = options.token || options.authenticated ? await searchPaths(github, id) : await treePaths(github, id, sha, warnings);
+  return source(github, id, sha, paths, warnings);
+}
+var SEARCH_CAP = 1e3;
+var PARALLEL_REPOSITORIES2 = 8;
+async function openGitHubOwner(input2, options) {
+  const name = parseGitHubOwner(input2);
+  if (!name) throw new AtlasError(`Not a GitHub organization or user URL: ${input2}`);
+  const url = `https://github.com/${name.owner}`;
+  if (!options.token && !options.authenticated) {
+    throw new AtlasError(`Scanning every repository of ${url} needs GitHub code search, which needs a token; ${options.rateLimitAdvice ?? "set GITHUB_TOKEN"}`);
+  }
+  const github = client(options);
+  const info = await github.json(`${API}/users/${name.owner}`, `Organization or user not found: ${url}`);
+  const owner = {
+    login: info.login,
+    type: info.type === "Organization" ? "Organization" : "User",
+    url: `https://github.com/${info.login}`
+  };
+  const { items, total } = await search(github, `${owner.type === "Organization" ? "org" : "user"}:${owner.login}`);
+  const warnings = [];
+  if (total > SEARCH_CAP) {
+    warnings.push(`GitHub code search returns at most ${SEARCH_CAP} results and ${total} files named SKILL.md matched; some skills may be missing`);
+  }
+  const byRepository = /* @__PURE__ */ new Map();
+  for (const { path, repository } of items) {
+    if (!repository || path.split("/").at(-1) !== "SKILL.md") continue;
+    const paths = byRepository.get(repository.full_name);
+    if (paths) paths.push(path);
+    else byRepository.set(repository.full_name, [path]);
+  }
+  const ids = [...byRepository.keys()].sort((a, b) => compare(a.toLowerCase(), b.toLowerCase()) || compare(a, b));
+  const opened = await mapLimit(ids, PARALLEL_REPOSITORIES2, async (id) => {
+    try {
+      const { id: resolved, sha } = await resolve(github, id);
+      return source(github, resolved, sha, byRepository.get(id), []);
+    } catch (error) {
+      if (!(error instanceof NotFound)) throw error;
+      return `${id}: ${error.message}; skipped`;
+    }
+  });
+  const sources = opened.filter((item) => typeof item !== "string");
+  warnings.push(...opened.filter((item) => typeof item === "string"));
+  return { owner, sources, warnings };
+}
+async function resolve(github, name) {
   const info = await github.json(
-    `${API}/repos/${name.owner}/${name.repo}`,
-    `Repository not found: https://github.com/${name.owner}/${name.repo}`
+    `${API}/repos/${name}`,
+    `Repository not found: https://github.com/${name}`
   );
   const id = info.full_name;
   const { sha } = await github.json(`${API}/repos/${id}/commits/${encodePath(info.default_branch)}`);
-  const warnings = [];
-  const paths = options.token || options.authenticated ? await searchPaths(github, id) : await treePaths(github, id, sha, warnings);
+  return { id, sha };
+}
+function source(github, id, sha, paths, warnings) {
   const [organization, repo] = id.split("/");
   return {
     repository: { id, organization, name: repo, url: `https://github.com/${id}`, commit: sha },
@@ -6403,15 +6496,24 @@ async function openGitHub(input2, options) {
   };
 }
 async function searchPaths(github, id) {
-  const paths = /* @__PURE__ */ new Set();
-  for (let page = 1; page <= 10; page++) {
+  const { items } = await search(github, `repo:${id}`);
+  return [...new Set(items.map((item) => item.path))];
+}
+async function search(github, scope) {
+  const items = /* @__PURE__ */ new Map();
+  let total = 0;
+  for (let page = 1; page <= SEARCH_CAP / 100; page++) {
     const result = await github.json(
-      `${API}/search/code?q=filename:SKILL.md+repo:${id}&per_page=100&page=${page}`
+      `${API}/search/code?q=filename:SKILL.md+${scope}&per_page=100&page=${page}`
     );
-    for (const item of result.items) paths.add(item.path);
+    total = result.total_count;
+    for (const item of result.items) items.set(`${item.repository?.full_name ?? ""}:${item.path}`, item);
     if (result.items.length < 100 || page * 100 >= result.total_count) break;
   }
-  return [...paths];
+  return { items: [...items.values()], total };
+}
+function compare(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 async function treePaths(github, id, sha, warnings) {
   const tree = await github.json(`${API}/repos/${id}/git/trees/${sha}?recursive=1`);
@@ -6439,6 +6541,8 @@ async function directory(github, id, sha, path) {
 function files(tree) {
   return tree.tree.filter((item) => item.type === "blob" && item.mode !== "120000").map((item) => item.path);
 }
+var NotFound = class extends AtlasError {
+};
 function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = "set GITHUB_TOKEN" }) {
   const headers = { Accept: "application/vnd.github+json" };
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -6456,7 +6560,7 @@ function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = "set GI
     const body = await response.json().catch(() => void 0);
     const message = body?.message;
     const text = typeof message === "string" ? message : "";
-    if (response.status === 404) throw new AtlasError(notFound);
+    if (response.status === 404) throw new NotFound(notFound);
     if ((response.status === 403 || response.status === 429) && /rate limit/i.test(text)) {
       throw new AtlasError(`GitHub rate limit reached; ${token || authenticated ? "try again in a minute" : rateLimitAdvice}`);
     }
@@ -6498,7 +6602,7 @@ var SERVER = {
 var RATE_LIMIT_ADVICE = "start npm run serve with GITHUB_TOKEN set";
 function createBrowserBackend(options = {}) {
   const live = options.fetch ?? ((url, init) => fetch(url, init));
-  const open = async (input2) => openGitHub(input2, await connect(live));
+  const open = async (input2) => openGitHubUrl(input2, await connect(live));
   return {
     /** Runs a typed command line, such as `skill-atlas scan <URL>`, and returns what it printed. */
     async run(commandLine) {
@@ -6511,20 +6615,28 @@ function createBrowserBackend(options = {}) {
       }
       return output.join("\n");
     },
-    /** Scans a GitHub URL and returns structured results with SKILL.md bodies. */
+    /**
+     * Scans a GitHub repository URL, or an organization's or user's, and returns structured
+     * results with SKILL.md bodies.
+     */
     async scan(url) {
-      const result = await scan(await open(url));
-      const skills = result.skills.map((skill) => ({
-        name: skill.name,
-        description: skill.description,
-        link: skillLink(result.repository, skill),
-        path: skill.path,
-        copies: skill.copies,
-        body: skill.body ?? ""
-      }));
-      return { repository: result.repository, skills, warnings: result.warnings };
+      const opened = await open(url);
+      if (!("sources" in opened)) return webResult(await scan(opened));
+      const result = await scanOwner(opened);
+      return { owner: result.owner, repositories: result.repositories.map(webResult), warnings: result.warnings };
     }
   };
+}
+function webResult(result) {
+  const skills = result.skills.map((skill) => ({
+    name: skill.name,
+    description: skill.description,
+    link: skillLink(result.repository, skill),
+    path: skill.path,
+    copies: skill.copies,
+    body: skill.body ?? ""
+  }));
+  return { repository: result.repository, skills, warnings: result.warnings };
 }
 async function connect(live) {
   let token;
@@ -6584,32 +6696,56 @@ filter.addEventListener("input", () => {
     const description = card.dataset.description ?? "";
     card.hidden = !!query && !name.includes(query) && !description.includes(query);
   }
+  const groups = results.querySelectorAll(".repo-group");
+  for (const group of groups) {
+    const groupCards = [...group.querySelectorAll(".skill-card")];
+    group.hidden = !!query && groupCards.every((card) => card.hidden);
+  }
 });
 function render(result) {
+  if ("owner" in result) return renderOwner(result);
+  if (renderRepository(results, result, "h2") > 0) filter.hidden = false;
+}
+function renderOwner(result) {
+  const repositories = result.repositories.length;
+  const skills = result.repositories.reduce((sum, repository) => sum + repository.skills.length, 0);
   const header = document.createElement("div");
   header.className = "repo-header";
-  const count = result.skills.length;
-  header.innerHTML = `<h2><a href="${esc(result.repository.url)}" target="_blank" rel="noopener">${esc(result.repository.id)}</a></h2>
-    <span class="skill-count">${count} ${count === 1 ? "skill" : "skills"}</span>`;
+  header.innerHTML = `<h2><a href="${esc(result.owner.url)}" target="_blank" rel="noopener">${esc(result.owner.login)}</a></h2>
+    <span class="skill-count">${count2(repositories, "repository", "repositories")} \xB7 ${count2(skills, "skill", "skills")}</span>`;
   results.appendChild(header);
-  if (result.warnings.length > 0) {
-    const warnings = document.createElement("div");
-    warnings.className = "warnings";
-    for (const w of result.warnings) {
-      const p = document.createElement("p");
-      p.textContent = `\u26A0 ${w}`;
-      warnings.appendChild(p);
-    }
-    results.appendChild(warnings);
-  }
-  if (count === 0) {
+  renderWarnings(results, result.warnings);
+  if (repositories === 0) {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = "No SKILL.md files found in this repository.";
+    const whose = result.owner.type === "Organization" ? "this organization's" : "this user's";
+    empty.textContent = `No SKILL.md files found in ${whose} repositories.`;
     results.appendChild(empty);
     return;
   }
-  filter.hidden = false;
+  for (const repository of result.repositories) {
+    const group = document.createElement("section");
+    group.className = "repo-group";
+    renderRepository(group, repository, "h3");
+    results.appendChild(group);
+  }
+  if (skills > 0) filter.hidden = false;
+}
+function renderRepository(container, result, heading) {
+  const header = document.createElement("div");
+  header.className = "repo-header";
+  const skills = result.skills.length;
+  header.innerHTML = `<${heading}><a href="${esc(result.repository.url)}" target="_blank" rel="noopener">${esc(result.repository.id)}</a></${heading}>
+    <span class="skill-count">${count2(skills, "skill", "skills")}</span>`;
+  container.appendChild(header);
+  renderWarnings(container, result.warnings);
+  if (skills === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "No SKILL.md files found in this repository.";
+    container.appendChild(empty);
+    return 0;
+  }
   const list = document.createElement("div");
   list.className = "skills";
   for (const skill of result.skills) {
@@ -6635,7 +6771,22 @@ function render(result) {
     }
     list.appendChild(card);
   }
-  results.appendChild(list);
+  container.appendChild(list);
+  return skills;
+}
+function renderWarnings(container, warnings) {
+  if (warnings.length === 0) return;
+  const element = document.createElement("div");
+  element.className = "warnings";
+  for (const w of warnings) {
+    const p = document.createElement("p");
+    p.textContent = `\u26A0 ${w}`;
+    element.appendChild(p);
+  }
+  container.appendChild(element);
+}
+function count2(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
 }
 function esc(text) {
   const div = document.createElement("span");

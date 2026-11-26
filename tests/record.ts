@@ -2,7 +2,10 @@
 // tests/repositories.test.ts. Both ways of listing are recorded: code search (with a token)
 // and the tree (without one).
 //
-//   GITHUB_TOKEN=... node tests/record.ts [owner/repo...]      (default: RECORDED in helpers.ts)
+//   GITHUB_TOKEN=... node tests/record.ts [owner/repo | owner ...]
+//
+// By default, RECORDED and RECORDED_OWNERS in helpers.ts. An owner (an organization or a user)
+// is recorded with the token only: without one, its scan is refused before any request.
 //
 // Then `npm run results` stores what the CLI prints for the new answers in tests/results/.
 //
@@ -10,29 +13,31 @@
 // limit; the token is never written to the recording.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { openGitHub, type Fetch } from '../src/core/github.ts';
+import { openGitHub, openGitHubOwner, type Fetch } from '../src/core/github.ts';
 import type { Recording } from '../src/core/replay.ts';
-import { scan } from '../src/core/scan.ts';
-import { RECORDED } from './helpers.ts';
+import { scan, scanOwner } from '../src/core/scan.ts';
+import { RECORDED, RECORDED_OWNERS } from './helpers.ts';
 
 const RECORDINGS = fileURLToPath(new URL('./recordings/', import.meta.url));
 
 const token = process.env.GITHUB_TOKEN;
 if (!token) throw new Error('set GITHUB_TOKEN: code search needs one');
-const repositories = process.argv.length > 2 ? process.argv.slice(2) : RECORDED;
+const targets = process.argv.length > 2 ? process.argv.slice(2) : [...RECORDED, ...RECORDED_OWNERS];
 
 mkdirSync(RECORDINGS, { recursive: true });
-for (const id of repositories) {
+for (const id of targets) {
   const recording: Recording = {};
   const recorder: Fetch = async (url, init) => {
     const headers = { ...init?.headers, Authorization: `Bearer ${token}` };
     const response = await fetch(url, { headers });
     const text = await response.clone().text();
     const json = url.startsWith('https://api.github.com/');
-    recording[url] = { status: response.status, body: json ? trim(JSON.parse(text)) : text };
+    recording[url] = { status: response.status, body: json ? trim(JSON.parse(text), /\+(?:org|user):/.test(url)) : text };
     return response;
   };
-  for (const mode of [{ token }, {}]) await scan(await openGitHub(`https://github.com/${id}`, { fetch: recorder, ...mode }));
+  const url = `https://github.com/${id}`;
+  if (id.includes('/')) for (const mode of [{ token }, {}]) await scan(await openGitHub(url, { fetch: recorder, ...mode }));
+  else await scanOwner(await openGitHubOwner(url, { fetch: recorder, token }));
   const file = `${RECORDINGS}${id.replace('/', '-')}.json`;
   writeFileSync(file, serialize(recording));
   console.log(`${file}: ${Object.keys(recording).length} answers`);
@@ -42,14 +47,19 @@ for (const id of repositories) {
  * Only the fields the scan reads, so the recordings stay small. A truncated tree keeps no
  * entries: the scan does not use them, it walks down to the skill roots instead.
  */
-function trim(body: any): unknown {
-  if (Array.isArray(body?.items)) return { total_count: body.total_count, items: body.items.map(({ path }: any) => ({ path })) };
+function trim(body: any, owner: boolean): unknown {
+  if (Array.isArray(body?.items)) {
+    // An owner's search needs each file's repository; a repository's does not.
+    const item = ({ path, repository }: any) => (owner ? { path, repository: { full_name: repository.full_name } } : { path });
+    return { total_count: body.total_count, items: body.items.map(item) };
+  }
   if (Array.isArray(body?.tree)) {
     // A directory's sha is how the scan walks into it; a file's is never read.
     const entry = ({ path, mode, type, sha }: any) => (type === 'tree' ? { path, mode, type, sha } : { path, mode, type });
     const tree = body.truncated ? [] : body.tree.map(entry);
     return { sha: body.sha, truncated: body.truncated, tree };
   }
+  if (typeof body?.login === 'string' && body.type) return { login: body.login, type: body.type };
   if (body?.full_name) return { full_name: body.full_name, default_branch: body.default_branch };
   if (typeof body?.sha === 'string' && body.commit) return { sha: body.sha };
   return body;

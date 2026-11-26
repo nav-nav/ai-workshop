@@ -1,7 +1,8 @@
 // End to end on real repositories: `skill-atlas scan` on JetBrains/MPS, JetBrains/android and
 // JetBrains/koog, with GitHub answering what it answered when tests/record.ts recorded them
 // (`npm run record` records them again). Each is scanned both ways: with GITHUB_TOKEN, through
-// code search, and without it, through the tree.
+// code search, and without it, through the tree. And the Kotlin organization, with GITHUB_TOKEN
+// only: one code search across it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { atlas, recorded } from './helpers.ts';
@@ -118,3 +119,63 @@ for (const [mode, search] of [['code search', true], ['the tree', false]] as con
     assert.equal(result.stderr, '');
   });
 }
+
+// The Kotlin organization (issue #17): one code search across the organization finds SKILL.md in
+// four repositories, each on its own default branch, and a lowercase skill.md in a fifth.
+const KOTLIN_COMMITS: Record<string, string> = {
+  'Kotlin/dataframe': '78fab8878940e914195a4c0ebc70202b321e0fa1',
+  'Kotlin/kotlin-agent-skills': '087f5689c1934135ed58718cdf524525e452b7e9',
+  'Kotlin/kotlinx-rpc': '557e5113cd453acadc13e1f8da66c536fdaa58a1',
+  'Kotlin/multik': '3ad5efe5628a9c3767569f5da8e0ed711341182d',
+};
+const KOTLIN_SEARCH = 'https://api.github.com/search/code?q=filename:SKILL.md+org:Kotlin&per_page=100&page=1';
+
+/** Each `<owner>/<repo> · N skills` group of an owner's scan, after its blank line. */
+function groups(stdout: string): { header: string; skills: Entry[] }[] {
+  return stdout.split('\n\n').slice(1).map(entries);
+}
+
+test('the Kotlin organization through code search: every repository with skills, sorted by name, then its skills', async () => {
+  const result = await atlas(['scan', 'https://github.com/Kotlin'], { recording: recorded('Kotlin') });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.equal(result.stdout.split('\n')[0], 'Kotlin · 4 repositories · 30 skills');
+  const found = groups(result.stdout);
+  assert.deepEqual(found.map((group) => group.header), [
+    'Kotlin/dataframe · 1 skill',
+    'Kotlin/kotlin-agent-skills · 10 skills',
+    'Kotlin/kotlinx-rpc · 17 skills',
+    'Kotlin/multik · 2 skills',
+  ]);
+  for (const { header, skills } of found) {
+    const id = header.split(' · ')[0];
+    const names = skills.map((skill) => skill.name);
+    assert.deepEqual(names, [...names].sort(), `${id}: sorted by name`);
+    for (const skill of skills) {
+      assert.match(skill.link, new RegExp(`^https://github\\.com/${id}/blob/${KOTLIN_COMMITS[id]}/.+/SKILL\\.md$`), `${id}: pinned to its own commit`);
+    }
+  }
+  assert.ok(result.stdout.includes('multik-kdoc — Write, update, and audit KDoc documentation for the Multik library.'));
+});
+
+test('the Kotlin organization: a repository whose only match is a lowercase skill.md is not resolved, nor listed', async () => {
+  const recording = recorded('Kotlin');
+  const items = (recording[KOTLIN_SEARCH].body as { items: { path: string; repository: { full_name: string } }[] }).items;
+  assert.deepEqual(items.filter((item) => item.repository.full_name === 'Kotlin/KmpTestData').map((item) => item.path.split('/').at(-1)), ['skill.md']);
+  assert.ok(!Object.keys(recording).some((url) => url.includes('KmpTestData')), 'no request for Kotlin/KmpTestData');
+  const result = await atlas(['scan', 'https://github.com/Kotlin'], { recording });
+  assert.doesNotMatch(result.stdout, /KmpTestData/);
+});
+
+test('the Kotlin organization: one code search for the whole organization, no tree is listed', () => {
+  const urls = Object.keys(recorded('Kotlin'));
+  assert.deepEqual(urls.filter((url) => url.includes('/search/code')), [KOTLIN_SEARCH]);
+  assert.ok(!urls.some((url) => url.includes('/git/trees/')));
+});
+
+test('the Kotlin organization: the URL with a trailing slash, or without the scheme, is the same scan', async () => {
+  const expected = await atlas(['scan', 'https://github.com/Kotlin'], { recording: recorded('Kotlin') });
+  for (const url of ['https://github.com/Kotlin/', 'github.com/Kotlin']) {
+    assert.deepEqual(await atlas(['scan', url], { recording: recorded('Kotlin') }), expected, url);
+  }
+});

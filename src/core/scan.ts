@@ -1,6 +1,7 @@
 import { findSkills, type SkillFile } from './find.ts';
-import { sortSkills, type Repository, type Skill } from './model.ts';
+import { sortSkills, type Owner, type Repository, type Skill } from './model.ts';
 import { parseSkill } from './parse.ts';
+import { mapLimit } from './pool.ts';
 
 /** A repository to scan: its files, and how to read them. */
 export type Source = {
@@ -13,7 +14,20 @@ export type Source = {
   read(path: string): Promise<Uint8Array | undefined>;
 };
 
+/** An organization's or user's repositories that have skills, sorted by name. */
+export type OwnerSource = {
+  owner: Owner;
+  sources: Source[];
+  /** What finding the repositories had to leave out. */
+  warnings: string[];
+};
+
 export type ScanResult = { repository: Repository; skills: Skill[]; warnings: string[] };
+
+export type OwnerScanResult = { owner: Owner; repositories: ScanResult[]; warnings: string[] };
+
+/** How many repositories are read at the same time; each reads its skills at the same time. */
+const PARALLEL_REPOSITORIES = 4;
 
 /** fetch → find → parse. Nothing is stored: the result is all there is. */
 export async function scan(source: Source): Promise<ScanResult> {
@@ -25,6 +39,12 @@ export async function scan(source: Source): Promise<ScanResult> {
     skills: sortSkills(results.flatMap((result) => (result.skill ? [result.skill] : []))),
     warnings: [...source.warnings, ...results.flatMap((result) => (result.warning ? [result.warning] : []))],
   };
+}
+
+/** Every repository of the owner, scanned as one repository is, in the sources' order. */
+export async function scanOwner(source: OwnerSource): Promise<OwnerScanResult> {
+  const repositories = await mapLimit(source.sources, PARALLEL_REPOSITORIES, scan);
+  return { owner: source.owner, repositories, warnings: source.warnings };
 }
 
 async function readSkill(source: Source, file: SkillFile): Promise<{ skill?: Skill; warning?: string }> {

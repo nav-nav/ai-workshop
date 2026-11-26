@@ -1,5 +1,5 @@
 // The stored results: what `skill-atlas scan` printed for each recorded repository, with and
-// without GITHUB_TOKEN, in tests/results/. Any change to what the CLI prints fails here, with a
+// without GITHUB_TOKEN, and for each recorded organization or user, with it, in tests/results/. Any change to what the CLI prints fails here, with a
 // diff, until the results are stored again on purpose:
 //
 //   npm run results        (UPDATE_RESULTS=1: write the files instead of comparing)
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { atlas, recorded, RECORDED } from './helpers.ts';
+import { atlas, recorded, RECORDED, RECORDED_OWNERS } from './helpers.ts';
 
 const RESULTS = fileURLToPath(new URL('./results/', import.meta.url));
 const UPDATE = process.env.UPDATE_RESULTS === '1';
@@ -20,16 +20,19 @@ function render(command: string, { code, stdout, stderr }: { code: number; stdou
 }
 
 if (UPDATE) mkdirSync(RESULTS, { recursive: true });
-for (const id of RECORDED) {
-  for (const [mode, search] of [['search', true], ['tree', false]] as const) {
-    const file = `${id.replace('/', '-')}.${mode}.txt`;
-    test(`${id} ${search ? 'with' : 'without'} GITHUB_TOKEN prints tests/results/${file}`, async () => {
-      const url = `https://github.com/${id}`;
-      const command = `${search ? 'GITHUB_TOKEN=… ' : ''}skill-atlas scan ${url}`;
-      const actual = render(command, await atlas(['scan', url], { recording: recorded(id), search }));
-      if (UPDATE) return writeFileSync(RESULTS + file, actual);
-      assert.ok(existsSync(RESULTS + file), `tests/results/${file} is missing; run npm run results`);
-      assert.equal(actual, readFileSync(RESULTS + file, 'utf8'), `differs from tests/results/${file}; if intended, run npm run results`);
-    });
-  }
+// An owner without GITHUB_TOKEN is refused before any request: there is nothing to store.
+const scans = [
+  ...RECORDED.flatMap((id) => [{ id, search: true }, { id, search: false }]),
+  ...RECORDED_OWNERS.map((id) => ({ id, search: true })),
+];
+for (const { id, search } of scans) {
+  const file = `${id.replace('/', '-')}.${search ? 'search' : 'tree'}.txt`;
+  test(`${id} ${search ? 'with' : 'without'} GITHUB_TOKEN prints tests/results/${file}`, async () => {
+    const url = `https://github.com/${id}`;
+    const command = `${search ? 'GITHUB_TOKEN=… ' : ''}skill-atlas scan ${url}`;
+    const actual = render(command, await atlas(['scan', url], { recording: recorded(id), search }));
+    if (UPDATE) return writeFileSync(RESULTS + file, actual);
+    assert.ok(existsSync(RESULTS + file), `tests/results/${file} is missing; run npm run results`);
+    assert.equal(actual, readFileSync(RESULTS + file, 'utf8'), `differs from tests/results/${file}; if intended, run npm run results`);
+  });
 }

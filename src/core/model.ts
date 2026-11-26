@@ -10,6 +10,15 @@ export type Repository = {
   commit: string;
 };
 
+/** A GitHub organization or user, scanned across its repositories. */
+export type Owner = {
+  /** The login as GitHub spells it, for example `JetBrains`. */
+  login: string;
+  type: 'Organization' | 'User';
+  /** `https://github.com/<login>`. */
+  url: string;
+};
+
 /** One skill. Its link is derived, by `skillLink`. */
 export type Skill = {
   /** `repo:path`, for example `JetBrains/kotlin:.claude/skills/x/SKILL.md`. */
