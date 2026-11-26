@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { get, type Server } from 'node:http';
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -760,6 +761,53 @@ test('the "Web UI" IDEA run configuration rebuilds before launch, then runs an n
   assert.match(xml, /<env name="OPEN" value="1" \/>/);
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   assert.match(pkg.scripts[script], /build:web.*serve\.ts/);
+});
+
+/**
+ * Runs the `node …` part of the `serve` npm script (the one the **Web UI** run configuration runs),
+ * as npm would, from `cwd`, with `env` only: whether the server it starts has a GITHUB_TOKEN.
+ */
+async function serveScriptToken(t: import('node:test').TestContext, cwd: string, env: Record<string, string>) {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+  const node = (pkg.scripts.serve as string).split('&&').map((part) => part.trim()).find((part) => part.startsWith('node '));
+  assert.ok(node, `a node command in "serve": ${pkg.scripts.serve}`);
+  const args = node.split(/\s+/).slice(1).map((arg) => (arg.endsWith('.ts') ? join(root, arg) : arg));
+  const { PATH = '' } = process.env;
+  const child = spawn(process.execPath, args, { cwd, env: { PATH, PORT: '0', ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => child.kill());
+  const line = await new Promise<string>((resolve, reject) => {
+    child.on('exit', (code) => reject(new Error(`serve exited with ${code} before listening`)));
+    child.stdout.setEncoding('utf8').on('data', (text: string) => { if (text.includes('http://localhost:')) resolve(text); });
+  });
+  const url = /http:\/\/localhost:\d+/.exec(line)![0];
+  const config = await new Promise<string>((resolve, reject) =>
+    get(`${url}/api/config`, (res) => { let body = ''; res.setEncoding('utf8').on('data', (c) => (body += c)).on('end', () => resolve(body)); }).on('error', reject));
+  return { line: line.trim(), config: JSON.parse(config) as { token: boolean } };
+}
+
+test('serve (issue #22): the "Web UI" run configuration\'s script reads GITHUB_TOKEN from a git-ignored .env', async (t) => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const xml = await readFile(join(root, '.run', 'Web UI.run.xml'), 'utf8');
+  assert.doesNotMatch(xml, /GITHUB_TOKEN/, 'the shared run configuration holds no secret');
+  assert.match(await readFile(join(root, '.gitignore'), 'utf8'), /^\.env$/m, '.env is never committed');
+
+  const dir = await mkdtemp(join(tmpdir(), 'skill-atlas-env-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, '.env'), 'GITHUB_TOKEN=token-from-env-file\n');
+  const fromFile = await serveScriptToken(t, dir, {});
+  assert.deepEqual(fromFile.config, { token: true });
+  assert.match(fromFile.line, /\(GitHub with GITHUB_TOKEN\)$/);
+  // The environment (the run configuration's, the IDE's, the shell's) wins over .env: an empty one
+  // there leaves the server without a token, though .env has one.
+  assert.deepEqual((await serveScriptToken(t, dir, { GITHUB_TOKEN: '' })).config, { token: false });
+});
+
+test('serve (issue #22): without .env the script still starts, with the environment\'s GITHUB_TOKEN or none', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'skill-atlas-env-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  assert.deepEqual((await serveScriptToken(t, dir, {})).config, { token: false });
+  assert.deepEqual((await serveScriptToken(t, dir, { GITHUB_TOKEN: 'from-environment' })).config, { token: true });
 });
 
 test('serve: OPEN opens the page with the platform\'s browser command', () => {
