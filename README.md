@@ -21,3 +21,4 @@ when a commit changes what it prints and the stored results were not updated wit
 - [spec/](spec/): what it does. [AGENTS.md](AGENTS.md): the definition of done.
 - [fixture/](fixture/README.md): a small repository for the tests.
 - [.claude/skills/review/](.claude/skills/review/SKILL.md): `/review`, the review checklist for a change.
+- [.claude/skills/record-demo/](.claude/skills/record-demo/SKILL.md): `/record-demo`, a video of the web view in [demo/](demo/).
