@@ -1,0 +1,13 @@
+# Changes in the web view
+watch = [
+    "src/web.ts",
+    "src/browser.ts",
+    "src/serve.ts",
+    "web/",
+]
+
+# The web spec and its tests
+requires = [
+    "spec/web.md",
+    "tests/web.test.ts",
+]

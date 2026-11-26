@@ -1,0 +1,9 @@
+# Changes in the spec
+watch = [
+    "spec/",
+]
+
+# AGENTS.md: an integration test for every case in the spec
+requires = [
+    "tests/",
+]

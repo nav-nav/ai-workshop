@@ -1,0 +1,13 @@
+# Changes in what the CLI prints
+watch = [
+    "skill-atlas",
+    "src/cli.ts",
+    "src/commands.ts",
+    "src/local.ts",
+    "src/core/",
+]
+
+# CI stores the results again and fails on any difference: `npm run results`
+requires = [
+    "tests/results/",
+]

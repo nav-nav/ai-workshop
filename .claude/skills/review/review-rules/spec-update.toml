@@ -1,0 +1,9 @@
+# Changes in what the tool does
+watch = [
+    "src/",
+]
+
+# AGENTS.md: "Update the spec with the code". A pure refactoring needs no spec change; say so.
+requires = [
+    "spec/",
+]
