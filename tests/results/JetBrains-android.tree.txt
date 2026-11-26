@@ -1,0 +1,5 @@
+$ skill-atlas scan https://github.com/JetBrains/android
+JetBrains/android · 0 skills
+--- stderr
+warning: the tree is too large to list at once; looked only in .agents/skills, .claude/skills, .github/skills, agent/skills (GITHUB_TOKEN searches everywhere)
+--- exit 0

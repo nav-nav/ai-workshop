@@ -22,6 +22,16 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # The stored results in tests/results/, stored again on this commit: any difference in what
+      # the CLI prints for the recorded repositories fails the build and is shown as a diff.
+      - name: Compare stored results
+        run: |
+          npm run results
+          git add --intent-to-add tests/results
+          git diff --exit-code -- tests/results || {
+            echo "::error::What the CLI prints changed; run 'npm run results' and commit tests/results/ if intended"
+            exit 1
+          }
       # The real CLI on the fixture repository, as a user would run it: it must exit 0.
       - name: Smoke test
         run: |

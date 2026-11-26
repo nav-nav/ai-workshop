@@ -1,0 +1,4 @@
+$ GITHUB_TOKEN=… skill-atlas scan https://github.com/JetBrains/android
+JetBrains/android · 0 skills
+--- stderr
+--- exit 0

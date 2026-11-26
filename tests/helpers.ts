@@ -1,4 +1,5 @@
 // Runs the commands the way the CLI does, with GitHub answering from EXAMPLE below.
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { run } from '../src/commands.ts';
 import { openGitHub, parseGitHubUrl } from '../src/core/github.ts';
@@ -25,15 +26,26 @@ const EXAMPLE: Recording = {
   },
 };
 
-const github = replay(EXAMPLE);
+/** The real repositories whose GitHub answers are recorded in tests/recordings/. */
+export const RECORDED = ['JetBrains/MPS', 'JetBrains/android', 'JetBrains/koog'];
 
-/** `skill-atlas <args>`, as the CLI runs it, with GitHub answering from EXAMPLE. */
-export async function atlas(args: string[]) {
+/** What GitHub answered for `owner/repo`, recorded by tests/record.ts. */
+export function recorded(id: string): Recording {
+  return JSON.parse(readFileSync(new URL(`./recordings/${id.replace('/', '-')}.json`, import.meta.url), 'utf8'));
+}
+
+/**
+ * `skill-atlas <args>`, as the CLI runs it, with GitHub answering from a recording (EXAMPLE by
+ * default). With GITHUB_TOKEN (`search`, the default), skills are found through code search;
+ * without it, through the tree.
+ */
+export async function atlas(args: string[], { recording = EXAMPLE, search = true } = {}) {
+  const github = replay(recording);
+  const token = search ? 'test' : undefined;
   const stdout: string[] = [];
   const stderr: string[] = [];
   const code = await run(args, {
-    // With a token, through code search, as EXAMPLE answers it.
-    open: (input) => (parseGitHubUrl(input) ? openGitHub(input, { fetch: github, token: 'test' }) : openDirectory(input)),
+    open: (input) => (parseGitHubUrl(input) ? openGitHub(input, { fetch: github, token }) : openDirectory(input)),
     print: (text) => stdout.push(text),
     error: (text) => stderr.push(text),
   });
