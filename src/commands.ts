@@ -1,12 +1,12 @@
 // The skill-atlas commands. The same code serves the Node CLI and the browser
 // terminal: everything that differs between them comes in through the context.
 import { AtlasError } from './core/errors.ts';
-import { skillLink, type Repository, type Skill } from './core/model.ts';
-import { scan, type Source } from './core/scan.ts';
+import { skillLink, type Owner, type Repository, type Skill } from './core/model.ts';
+import { scan, scanOwner, type OwnerSource, type ScanResult, type Source } from './core/scan.ts';
 
 export type Context = {
-  /** Opens what the user asked to scan. */
-  open(input: string): Promise<Source>;
+  /** Opens what the user asked to scan: a repository, or an organization's or user's repositories. */
+  open(input: string): Promise<Source | OwnerSource>;
   print(text: string): void;
   /** Errors and warnings. */
   error(text: string): void;
@@ -14,7 +14,8 @@ export type Context = {
 
 const usage = `Usage: skill-atlas <command>
 
-  scan <GitHub URL | directory>   find every SKILL.md in a repository and print it
+  scan <GitHub URL | directory>   find every SKILL.md in a repository, or in every
+                                  repository of a GitHub organization or user, and print it
   help                            show this help`;
 
 /** Runs one command; returns its exit code. */
@@ -34,14 +35,37 @@ export async function run(args: string[], context: Context): Promise<number> {
 
 async function scanCommand(args: string[], context: Context) {
   if (args.length !== 1) throw new AtlasError('Usage: skill-atlas scan <GitHub URL | directory>');
-  const result = await scan(await context.open(args[0]));
+  const opened = await context.open(args[0]);
+  if ('sources' in opened) return printOwner(await scanOwner(opened), context);
+  const result = await scan(opened);
   printRepository(result.repository, result.skills, context);
   for (const warning of result.warnings) context.error(`warning: ${warning}`);
 }
 
+/**
+ * `<owner> · N repositories · M skills`, then each repository as a scan of it prints it, after a
+ * blank line. Warnings about a repository start with its name.
+ */
+function printOwner({ owner, repositories, warnings }: { owner: Owner; repositories: ScanResult[]; warnings: string[] }, context: Context) {
+  const skills = repositories.reduce((sum, result) => sum + result.skills.length, 0);
+  context.print(`${owner.login} · ${count(repositories.length, 'repository', 'repositories')} · ${count(skills, 'skill', 'skills')}`);
+  for (const result of repositories) {
+    context.print('');
+    printRepository(result.repository, result.skills, context);
+  }
+  for (const warning of warnings) context.error(`warning: ${warning}`);
+  for (const result of repositories) {
+    for (const warning of result.warnings) context.error(`warning: ${result.repository.id}: ${warning}`);
+  }
+}
+
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 /** `<owner>/<repo> · N skills`, then each skill's name, first sentence and link. */
 function printRepository(repository: Repository, skills: Skill[], { print }: Context) {
-  print(`${repository.id} · ${skills.length} ${skills.length === 1 ? 'skill' : 'skills'}`);
+  print(`${repository.id} · ${count(skills.length, 'skill', 'skills')}`);
   for (const skill of skills) {
     print(skill.description ? `${skill.name} — ${firstSentence(skill.description)}` : skill.name);
     print(`  ${skillLink(repository, skill)}`);

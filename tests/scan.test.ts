@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { openGitHub } from '../src/core/github.ts';
+import { openGitHub, openGitHubOwner, parseGitHubOwner, parseGitHubUrl } from '../src/core/github.ts';
 import { parseSkill } from '../src/core/parse.ts';
-import { replay } from '../src/core/replay.ts';
+import { replay, type Recording } from '../src/core/replay.ts';
 import { atlas, CLI, EXAMPLE_COMMIT, FIXTURE } from './helpers.ts';
 
 const fixture = await atlas(['scan', FIXTURE]);
@@ -91,4 +91,160 @@ test('rate limit → a message that asks for GITHUB_TOKEN', async () => {
   await assert.rejects(openGitHub('https://github.com/JetBrains/MPS', { fetch: limited }), {
     message: 'GitHub rate limit reached; set GITHUB_TOKEN',
   });
+});
+
+// --- an organization or a user: every repository with skills (issue #17) ---
+
+const OWNER_COMMIT = '0123456789abcdef0123456789abcdef01234567';
+const SKILL = (name: string, description: string) => `---\nname: ${name}\ndescription: ${description}\n---\n`;
+
+/**
+ * What GitHub answers for an owner whose code search finds `items`; each repository in `repositories`
+ * resolves to OWNER_COMMIT on main, and each of `files` is a raw file at that commit.
+ */
+function ownerRecording(login: string, type: 'Organization' | 'User', pages: { total: number; items: [string, string][] }[], repositories: string[], files: Record<string, string>): Recording {
+  const qualifier = type === 'Organization' ? 'org' : 'user';
+  // GitHub finds an owner whatever the case it is typed in.
+  const user = { status: 200, body: { login, type } };
+  const recording: Recording = { [`https://api.github.com/users/${login}`]: user, [`https://api.github.com/users/${login.toLowerCase()}`]: user };
+  pages.forEach(({ total, items }, index) => {
+    recording[`https://api.github.com/search/code?q=filename:SKILL.md+${qualifier}:${login}&per_page=100&page=${index + 1}`] = {
+      status: 200,
+      body: { total_count: total, items: items.map(([full_name, path]) => ({ path, repository: { full_name } })) },
+    };
+  });
+  for (const id of repositories) {
+    recording[`https://api.github.com/repos/${id}`] = { status: 200, body: { full_name: id, default_branch: 'main' } };
+    recording[`https://api.github.com/repos/${id}/commits/main`] = { status: 200, body: { sha: OWNER_COMMIT } };
+  }
+  for (const [file, text] of Object.entries(files)) {
+    const [id, path] = file.split(':');
+    recording[`https://raw.githubusercontent.com/${id}/${OWNER_COMMIT}/${path}`] = { status: 200, body: text };
+  }
+  return recording;
+}
+
+test('a GitHub URL with only an owner is an organization or a user; one with a repository is not', () => {
+  for (const url of ['https://github.com/JetBrains', 'https://github.com/JetBrains/', 'http://www.github.com/JetBrains', 'github.com/JetBrains', ' github.com/my-user_name ']) {
+    assert.ok(parseGitHubOwner(url), url);
+    assert.equal(parseGitHubUrl(url), undefined, url);
+  }
+  assert.deepEqual(parseGitHubOwner('https://github.com/JetBrains'), { owner: 'JetBrains' });
+  for (const url of ['https://github.com/JetBrains/kotlin', 'https://github.com/', 'https://github.com/a/b/c', 'https://gitlab.com/JetBrains', 'JetBrains']) {
+    assert.equal(parseGitHubOwner(url), undefined, url);
+  }
+});
+
+test('an organization without GITHUB_TOKEN → a clear message before any request, exit code 1', async () => {
+  const requests: string[] = [];
+  const github = (url: string) => {
+    requests.push(url);
+    return Promise.reject(new Error('no request expected'));
+  };
+  await assert.rejects(openGitHubOwner('https://github.com/JetBrains', { fetch: github }), {
+    message: 'Scanning every repository of https://github.com/JetBrains needs GitHub code search, which needs a token; set GITHUB_TOKEN',
+  });
+  assert.deepEqual(requests, []);
+
+  const result = await atlas(['scan', 'https://github.com/JetBrains'], { recording: {}, search: false });
+  assert.equal(result.code, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, 'Scanning every repository of https://github.com/JetBrains needs GitHub code search, which needs a token; set GITHUB_TOKEN');
+});
+
+test('an owner that does not exist → a clear message, exit code 1', async () => {
+  const recording: Recording = { 'https://api.github.com/users/no-such-owner': { status: 404, body: { message: 'Not Found' } } };
+  const result = await atlas(['scan', 'https://github.com/no-such-owner'], { recording });
+  assert.equal(result.code, 1);
+  assert.equal(result.stderr, 'Organization or user not found: https://github.com/no-such-owner');
+});
+
+test('a user: searched with user:, named as GitHub spells the login, grouped by repository', async () => {
+  const recording = ownerRecording('Someone', 'User', [{ total: 3, items: [['Someone/tools', 'skills/b/SKILL.md'], ['Someone/Agents', '.claude/skills/a/SKILL.md'], ['Someone/tools', 'skills/a/SKILL.md']] }], ['Someone/Agents', 'Someone/tools'], {
+    'Someone/Agents:.claude/skills/a/SKILL.md': SKILL('alpha', 'First. Second.'),
+    'Someone/tools:skills/a/SKILL.md': SKILL('a-tool', 'A tool.'),
+    'Someone/tools:skills/b/SKILL.md': SKILL('b-tool', 'B tool.'),
+  });
+  const result = await atlas(['scan', 'https://github.com/someone'], { recording });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.equal(
+    result.stdout,
+    [
+      'Someone · 2 repositories · 3 skills',
+      '',
+      'Someone/Agents · 1 skill',
+      'alpha — First.',
+      `  https://github.com/Someone/Agents/blob/${OWNER_COMMIT}/.claude/skills/a/SKILL.md`,
+      '',
+      'Someone/tools · 2 skills',
+      'a-tool — A tool.',
+      `  https://github.com/Someone/tools/blob/${OWNER_COMMIT}/skills/a/SKILL.md`,
+      'b-tool — B tool.',
+      `  https://github.com/Someone/tools/blob/${OWNER_COMMIT}/skills/b/SKILL.md`,
+    ].join('\n'),
+    'repositories sorted by name, whatever the case',
+  );
+});
+
+test('an organization with no SKILL.md → 0 repositories, exit code 0', async () => {
+  const recording = ownerRecording('Empty', 'Organization', [{ total: 1, items: [['Empty/docs', 'skill.md']] }], [], {});
+  const result = await atlas(['scan', 'https://github.com/Empty'], { recording });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, 'Empty · 0 repositories · 0 skills');
+  assert.equal(result.stderr, '');
+});
+
+test('more than 1000 code search results → all ten pages, and a warning that skills may be missing', async () => {
+  // Ten full pages; only the first file is a SKILL.md, the others are lowercase skill.md files.
+  const pages = Array.from({ length: 10 }, (_, page) => ({
+    total: 1500,
+    items: Array.from({ length: 100 }, (_, i): [string, string] => (page === 0 && i === 0 ? ['Big/one', '.claude/skills/one/SKILL.md'] : ['Big/other', `docs/${page}-${i}/skill.md`])),
+  }));
+  const recording = ownerRecording('Big', 'Organization', pages, ['Big/one'], { 'Big/one:.claude/skills/one/SKILL.md': SKILL('one', 'The one.') });
+  const result = await atlas(['scan', 'https://github.com/Big'], { recording });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout.split('\n')[0], 'Big · 1 repository · 1 skill');
+  assert.equal(result.stderr, 'warning: GitHub code search returns at most 1000 results and 1500 files named SKILL.md matched; some skills may be missing');
+
+  const requested: string[] = [];
+  const answer = replay(recording);
+  await openGitHubOwner('https://github.com/Big', { fetch: (url, init) => (requested.push(url), answer(url, init)), token: 'test' });
+  assert.equal(requested.filter((url) => url.includes('/search/code?')).length, 10, 'ten pages, no more');
+  assert.ok(!requested.some((url) => url.includes('Big/other')), 'a repository with only skill.md files is not resolved');
+});
+
+test('a repository code search still finds, but GitHub no longer has → a warning, the others are scanned', async () => {
+  const recording = ownerRecording('Org', 'Organization', [{ total: 2, items: [['Org/gone', 'SKILL.md'], ['Org/kept', 'x/SKILL.md']] }], ['Org/kept'], {
+    'Org/kept:x/SKILL.md': SKILL('x', 'Kept.'),
+  });
+  recording['https://api.github.com/repos/Org/gone'] = { status: 404, body: { message: 'Not Found' } };
+  const result = await atlas(['scan', 'https://github.com/Org'], { recording });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout.split('\n')[0], 'Org · 1 repository · 1 skill');
+  assert.equal(result.stderr, 'warning: Org/gone: Repository not found: https://github.com/Org/gone; skipped');
+});
+
+test("an organization: a repository's warnings start with its name, and the scan goes on", async () => {
+  const recording = ownerRecording('Org', 'Organization', [{ total: 2, items: [['Org/a', 'skills/broken/SKILL.md'], ['Org/a', 'skills/missing/SKILL.md']] }], ['Org/a'], {
+    'Org/a:skills/broken/SKILL.md': '---\nname: [unclosed\n---\n',
+  });
+  recording[`https://raw.githubusercontent.com/Org/a/${OWNER_COMMIT}/skills/missing/SKILL.md`] = { status: 404, body: '404: Not Found' };
+  const result = await atlas(['scan', 'https://github.com/Org'], { recording });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, ['Org · 1 repository · 1 skill', '', 'Org/a · 1 skill', 'broken', `  https://github.com/Org/a/blob/${OWNER_COMMIT}/skills/broken/SKILL.md`].join('\n'));
+  const warnings = result.stderr.split('\n');
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /^warning: Org\/a: skills\/broken\/SKILL\.md: malformed front matter: .*; using the directory name$/);
+  assert.equal(warnings[1], 'warning: Org/a: skills/missing/SKILL.md: listed, but not found at the scanned commit; skipped');
+});
+
+test('an organization: the rate limit with a token → try again later', async () => {
+  const recording: Recording = {
+    'https://api.github.com/users/JetBrains': { status: 200, body: { login: 'JetBrains', type: 'Organization' } },
+    'https://api.github.com/search/code?q=filename:SKILL.md+org:JetBrains&per_page=100&page=1': { status: 403, body: { message: 'API rate limit exceeded for user ID 1.' } },
+  };
+  const result = await atlas(['scan', 'https://github.com/JetBrains'], { recording });
+  assert.equal(result.code, 1);
+  assert.equal(result.stderr, 'GitHub rate limit reached; try again in a minute');
 });

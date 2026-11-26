@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { run } from '../src/commands.ts';
-import { openGitHub, parseGitHubUrl } from '../src/core/github.ts';
+import { isGitHubUrl, openGitHubUrl } from '../src/core/github.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
 import { openDirectory } from '../src/local.ts';
 
@@ -29,7 +29,10 @@ const EXAMPLE: Recording = {
 /** The real repositories whose GitHub answers are recorded in tests/recordings/. */
 export const RECORDED = ['JetBrains/MPS', 'JetBrains/android', 'JetBrains/koog'];
 
-/** What GitHub answered for `owner/repo`, recorded by tests/record.ts. */
+/** The real organizations and users whose GitHub answers are recorded, with GITHUB_TOKEN only. */
+export const RECORDED_OWNERS = ['Kotlin'];
+
+/** What GitHub answered for `owner/repo`, or for an owner, recorded by tests/record.ts. */
 export function recorded(id: string): Recording {
   return JSON.parse(readFileSync(new URL(`./recordings/${id.replace('/', '-')}.json`, import.meta.url), 'utf8'));
 }
@@ -45,7 +48,7 @@ export async function atlas(args: string[], { recording = EXAMPLE, search = true
   const stdout: string[] = [];
   const stderr: string[] = [];
   const code = await run(args, {
-    open: (input) => (parseGitHubUrl(input) ? openGitHub(input, { fetch: github, token }) : openDirectory(input)),
+    open: (input) => (isGitHubUrl(input) ? openGitHubUrl(input, { fetch: github, token }) : openDirectory(input)),
     print: (text) => stdout.push(text),
     error: (text) => stderr.push(text),
   });

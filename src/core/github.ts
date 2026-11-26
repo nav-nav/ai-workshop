@@ -1,6 +1,8 @@
 import { AtlasError } from './errors.ts';
 import { SKILL_ROOTS } from './find.ts';
-import type { Source } from './scan.ts';
+import type { Owner } from './model.ts';
+import { mapLimit } from './pool.ts';
+import type { OwnerSource, Source } from './scan.ts';
 
 /** The part of `fetch` the core uses, so tests and the browser can pass their own. */
 export type Fetch = (url: string, init?: { headers?: Record<string, string> }) => Promise<Response>;
@@ -11,7 +13,10 @@ export type GitHubOptions = {
   token?: string;
   /** `fetch` adds a token itself (the web server does): search as with one, but send none. */
   authenticated?: boolean;
-  /** What to do when the rate limit is reached without a token; `set GITHUB_TOKEN` by default. */
+  /**
+   * What to do when the rate limit is reached without a token, or an owner is scanned without
+   * one; `set GITHUB_TOKEN` by default.
+   */
   rateLimitAdvice?: string;
 };
 
@@ -24,19 +29,100 @@ export function parseGitHubUrl(input: string): { owner: string; repo: string } |
   return match ? { owner: match[1], repo: match[2] } : undefined;
 }
 
+/** `https://github.com/owner`: an organization or a user, with or without the scheme or a trailing slash. */
+export function parseGitHubOwner(input: string): { owner: string } | undefined {
+  const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/?$/i.exec(input.trim());
+  return match ? { owner: match[1] } : undefined;
+}
+
+/** A repository URL or an organization's or user's: what `openGitHubUrl` opens. */
+export function isGitHubUrl(input: string): boolean {
+  return Boolean(parseGitHubUrl(input) || parseGitHubOwner(input));
+}
+
+/** One repository, or every repository of an organization or user. */
+export function openGitHubUrl(input: string, options: GitHubOptions): Promise<Source | OwnerSource> {
+  return parseGitHubOwner(input) ? openGitHubOwner(input, options) : openGitHub(input, options);
+}
+
 /** Resolves the default branch to a commit and lists the files that may be skills. */
 export async function openGitHub(input: string, options: GitHubOptions): Promise<Source> {
   const name = parseGitHubUrl(input);
   if (!name) throw new AtlasError(`Not a GitHub repository URL: ${input}`);
   const github = client(options);
+  const { id, sha } = await resolve(github, `${name.owner}/${name.repo}`);
+  const warnings: string[] = [];
+  const paths = options.token || options.authenticated ? await searchPaths(github, id) : await treePaths(github, id, sha, warnings);
+  return source(github, id, sha, paths, warnings);
+}
+
+/** GitHub returns at most this many code search results: ten pages of 100. */
+const SEARCH_CAP = 1000;
+
+/** How many of an owner's repositories are resolved to a commit at the same time. */
+const PARALLEL_REPOSITORIES = 8;
+
+/**
+ * Every repository of an organization or user that has a SKILL.md, through one code search
+ * across the owner. Without a token there is no code search, and listing the trees of hundreds
+ * of repositories is far beyond the anonymous rate limit, so it is refused before any request.
+ */
+export async function openGitHubOwner(input: string, options: GitHubOptions): Promise<OwnerSource> {
+  const name = parseGitHubOwner(input);
+  if (!name) throw new AtlasError(`Not a GitHub organization or user URL: ${input}`);
+  const url = `https://github.com/${name.owner}`;
+  if (!options.token && !options.authenticated) {
+    throw new AtlasError(`Scanning every repository of ${url} needs GitHub code search, which needs a token; ${options.rateLimitAdvice ?? 'set GITHUB_TOKEN'}`);
+  }
+  const github = client(options);
+  const info = await github.json<{ login: string; type: string }>(`${API}/users/${name.owner}`, `Organization or user not found: ${url}`);
+  const owner: Owner = {
+    login: info.login,
+    type: info.type === 'Organization' ? 'Organization' : 'User',
+    url: `https://github.com/${info.login}`,
+  };
+  const { items, total } = await search(github, `${owner.type === 'Organization' ? 'org' : 'user'}:${owner.login}`);
+  const warnings: string[] = [];
+  if (total > SEARCH_CAP) {
+    warnings.push(`GitHub code search returns at most ${SEARCH_CAP} results and ${total} files named SKILL.md matched; some skills may be missing`);
+  }
+
+  // Only the repositories with a file named exactly SKILL.md need a commit.
+  const byRepository = new Map<string, string[]>();
+  for (const { path, repository } of items) {
+    if (!repository || path.split('/').at(-1) !== 'SKILL.md') continue;
+    const paths = byRepository.get(repository.full_name);
+    if (paths) paths.push(path);
+    else byRepository.set(repository.full_name, [path]);
+  }
+  const ids = [...byRepository.keys()].sort((a, b) => compare(a.toLowerCase(), b.toLowerCase()) || compare(a, b));
+  const opened = await mapLimit(ids, PARALLEL_REPOSITORIES, async (id): Promise<Source | string> => {
+    try {
+      const { id: resolved, sha } = await resolve(github, id);
+      return source(github, resolved, sha, byRepository.get(id)!, []);
+    } catch (error) {
+      // Code search can lag behind: a repository deleted since it was indexed.
+      if (!(error instanceof NotFound)) throw error;
+      return `${id}: ${error.message}; skipped`;
+    }
+  });
+  const sources = opened.filter((item) => typeof item !== 'string');
+  warnings.push(...opened.filter((item) => typeof item === 'string'));
+  return { owner, sources, warnings };
+}
+
+/** The repository's canonical `owner/name` and its default branch's commit. */
+async function resolve(github: Client, name: string): Promise<{ id: string; sha: string }> {
   const info = await github.json<{ full_name: string; default_branch: string }>(
-    `${API}/repos/${name.owner}/${name.repo}`,
-    `Repository not found: https://github.com/${name.owner}/${name.repo}`,
+    `${API}/repos/${name}`,
+    `Repository not found: https://github.com/${name}`,
   );
   const id = info.full_name;
   const { sha } = await github.json<{ sha: string }>(`${API}/repos/${id}/commits/${encodePath(info.default_branch)}`);
-  const warnings: string[] = [];
-  const paths = options.token || options.authenticated ? await searchPaths(github, id) : await treePaths(github, id, sha, warnings);
+  return { id, sha };
+}
+
+function source(github: Client, id: string, sha: string, paths: string[], warnings: string[]): Source {
   const [organization, repo] = id.split('/');
   return {
     repository: { id, organization, name: repo, url: `https://github.com/${id}`, commit: sha },
@@ -48,16 +134,29 @@ export async function openGitHub(input: string, options: GitHubOptions): Promise
 
 /** Code search looks at the whole default branch, 100 results a page. */
 async function searchPaths(github: Client, id: string): Promise<string[]> {
-  const paths = new Set<string>(); // pages can repeat a result
-  // GitHub returns at most 1000 results: ten pages.
-  for (let page = 1; page <= 10; page++) {
-    const result = await github.json<{ total_count: number; items: { path: string }[] }>(
-      `${API}/search/code?q=filename:SKILL.md+repo:${id}&per_page=100&page=${page}`,
+  const { items } = await search(github, `repo:${id}`);
+  return [...new Set(items.map((item) => item.path))]; // pages can repeat a result
+}
+
+type SearchItem = { path: string; repository?: { full_name: string } };
+
+/** Every file named SKILL.md (in any case) in `scope`, such as `repo:o/r` or `org:o`, up to the cap. */
+async function search(github: Client, scope: string): Promise<{ items: SearchItem[]; total: number }> {
+  const items = new Map<string, SearchItem>(); // pages can repeat a result
+  let total = 0;
+  for (let page = 1; page <= SEARCH_CAP / 100; page++) {
+    const result = await github.json<{ total_count: number; items: SearchItem[] }>(
+      `${API}/search/code?q=filename:SKILL.md+${scope}&per_page=100&page=${page}`,
     );
-    for (const item of result.items) paths.add(item.path);
+    total = result.total_count;
+    for (const item of result.items) items.set(`${item.repository?.full_name ?? ''}:${item.path}`, item);
     if (result.items.length < 100 || page * 100 >= result.total_count) break;
   }
-  return [...paths];
+  return { items: [...items.values()], total };
+}
+
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 type Tree = { truncated: boolean; tree: { path: string; mode: string; type: string; sha: string }[] };
@@ -96,6 +195,9 @@ function files(tree: Tree): string[] {
 
 type Client = ReturnType<typeof client>;
 
+/** A 404: what `notFound` explained. */
+class NotFound extends AtlasError {}
+
 function client({ fetch, token, authenticated, rateLimitAdvice = 'set GITHUB_TOKEN' }: GitHubOptions) {
   const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -115,7 +217,7 @@ function client({ fetch, token, authenticated, rateLimitAdvice = 'set GITHUB_TOK
     const body: unknown = await response.json().catch(() => undefined);
     const message = (body as { message?: unknown } | undefined)?.message;
     const text = typeof message === 'string' ? message : '';
-    if (response.status === 404) throw new AtlasError(notFound);
+    if (response.status === 404) throw new NotFound(notFound);
     if ((response.status === 403 || response.status === 429) && /rate limit/i.test(text)) {
       throw new AtlasError(`GitHub rate limit reached; ${token || authenticated ? 'try again in a minute' : rateLimitAdvice}`);
     }

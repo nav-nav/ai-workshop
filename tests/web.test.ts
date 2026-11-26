@@ -8,14 +8,50 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { createContext, Script } from 'node:vm';
-import { createBrowserBackend } from '../src/browser.ts';
+import { createBrowserBackend, type WebOwnerResult, type WebScanResult } from '../src/browser.ts';
 import { browserCommand, createWebServer } from '../src/serve.ts';
 import type { Fetch } from '../src/core/github.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
-import { recorded, EXAMPLE_COMMIT } from './helpers.ts';
+import { atlas, recorded, EXAMPLE_COMMIT } from './helpers.ts';
 
+/** The browser backend without the server, on a repository: `scan` gives one repository's result. */
 function backend(recording: Recording) {
-  return createBrowserBackend({ fetch: replay(recording) });
+  const browser = createBrowserBackend({ fetch: replay(recording) });
+  return {
+    ...browser,
+    async scan(url: string): Promise<WebScanResult> {
+      const result = await browser.scan(url);
+      assert.ok(!('owner' in result), `${url}: a repository's result`);
+      return result;
+    },
+  };
+}
+
+/**
+ * The browser backend as `npm run serve` with GITHUB_TOKEN serves it, without the server: its
+ * GitHub requests answered from the recording. `scan` gives an owner's result.
+ */
+function ownerBackend(recording: Recording) {
+  const browser = createBrowserBackend({ fetch: withServerToken(recording) });
+  return {
+    ...browser,
+    async scan(url: string): Promise<WebOwnerResult> {
+      const result = await browser.scan(url);
+      assert.ok('owner' in result, `${url}: an owner's result`);
+      return result;
+    },
+  };
+}
+
+/** What the page's fetch gets from a server that has a token, with GitHub answering from the recording. */
+function withServerToken(recording: Recording): Fetch {
+  const github = replay(recording);
+  return async (url, init) => {
+    if (url === '/api/config') return new Response(JSON.stringify({ token: true }));
+    const target = new URL(url, 'http://localhost').searchParams.get('url');
+    assert.ok(url.startsWith('/api/github?') && target, `through the server: ${url}`);
+    return github(target, init);
+  };
 }
 
 const SKILL_CONTENT = '---\nname: commits\ndescription: Write commit messages the way this repository does. Use for every commit.\n---\n# Commits\nBody here.';
@@ -286,8 +322,9 @@ class FakeElement {
   addEventListener(type: string, listener: (event: { preventDefault(): void }) => unknown) { this.listeners[type] = listener; }
   querySelectorAll(selector: string): FakeElement[] {
     const matches: FakeElement[] = [];
+    assert.ok(selector.startsWith('.'), 'a class selector');
     const visit = (el: FakeElement) => {
-      if (selector === '.skill-card' && el.className === 'skill-card') matches.push(el);
+      if (el.className.split(' ').includes(selector.slice(1))) matches.push(el);
       for (const child of el.children) visit(child);
     };
     for (const child of this.children) visit(child);
@@ -646,4 +683,98 @@ test('serve: `node src/serve.ts` keeps serving until it is stopped', async (t) =
   const status = await new Promise<number | undefined>((resolve, reject) =>
     get(url, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject));
   assert.equal(status, 200);
+});
+
+// --- an organization or a user (issue #17) ---
+
+test('scan of an organization returns each repository with skills, as a repository scan does', async () => {
+  const result = await ownerBackend(recorded('Kotlin')).scan('https://github.com/Kotlin');
+  assert.deepEqual(result.owner, { login: 'Kotlin', type: 'Organization', url: 'https://github.com/Kotlin' });
+  assert.deepEqual(result.warnings, []);
+  assert.deepEqual(result.repositories.map((r) => [r.repository.id, r.skills.length]), [
+    ['Kotlin/dataframe', 1],
+    ['Kotlin/kotlin-agent-skills', 10],
+    ['Kotlin/kotlinx-rpc', 17],
+    ['Kotlin/multik', 2],
+  ]);
+  const multik = result.repositories[3];
+  assert.equal(multik.repository.commit, '3ad5efe5628a9c3767569f5da8e0ed711341182d');
+  assert.equal(multik.skills[0].name, 'multik-docs');
+  assert.equal(multik.skills[0].link, `https://github.com/Kotlin/multik/blob/${multik.repository.commit}/.claude/skills/multik-docs/SKILL.md`);
+  assert.ok(multik.skills[0].body.length > 0, 'with its Markdown body');
+});
+
+test('run prints an organization as the CLI does', async () => {
+  const output = await createBrowserBackend({ fetch: withServerToken(recorded('Kotlin')) }).run('scan https://github.com/Kotlin');
+  assert.equal(output, (await atlas(['scan', 'https://github.com/Kotlin'], { recording: recorded('Kotlin') })).stdout);
+});
+
+test('page: an organization shows the owner, then each repository with its skills', async () => {
+  const page = await openPage(withServerToken(recorded('Kotlin')) as typeof fetch);
+  await page.scan('https://github.com/Kotlin');
+  assert.equal(page.status.textContent, '');
+  assert.equal(page.status.className, 'status');
+  const [header] = page.results.children;
+  assert.match(header.innerHTML, /<h2><a href="https:\/\/github\.com\/Kotlin"[^>]*>Kotlin<\/a><\/h2>/);
+  assert.match(header.textContent, /4 repositories · 30 skills/);
+  const groups = page.results.querySelectorAll('.repo-group');
+  assert.deepEqual(groups.map((group) => /Kotlin\/[\w.-]+/.exec(group.children[0].textContent)?.[0]), [
+    'Kotlin/dataframe', 'Kotlin/kotlin-agent-skills', 'Kotlin/kotlinx-rpc', 'Kotlin/multik',
+  ]);
+  assert.match(groups[3].children[0].innerHTML, /<h3><a href="https:\/\/github\.com\/Kotlin\/multik"/);
+  assert.match(groups[3].children[0].textContent, /2 skills/);
+  assert.deepEqual(groups.map((group) => group.querySelectorAll('.skill-card').length), [1, 10, 17, 2]);
+  assert.equal(page.filter.hidden, false, 'the filter is shown');
+});
+
+test('page: the filter works across repositories, and hides a repository without a match', async () => {
+  const page = await openPage(withServerToken(recorded('Kotlin')) as typeof fetch);
+  await page.scan('https://github.com/Kotlin');
+  const groups = page.results.querySelectorAll('.repo-group');
+  const visible = () => page.results.querySelectorAll('.skill-card').filter((card) => !card.hidden).map((card) => card.dataset.name);
+
+  page.type('KDOC');
+  // update-doc and multik-docs mention KDoc in their descriptions only.
+  assert.deepEqual(visible(), ['update-doc', 'multik-docs', 'multik-kdoc'], 'by name and description, case-insensitive, in any repository');
+  assert.deepEqual(groups.map((group) => group.hidden), [true, true, false, false]);
+
+  page.type('');
+  assert.equal(visible().length, 30);
+  assert.deepEqual(groups.map((group) => group.hidden), [false, false, false, false]);
+});
+
+test('page: an organization without skills → the empty message, and no filter', async () => {
+  const recording: Recording = {
+    'https://api.github.com/users/Empty': { status: 200, body: { login: 'Empty', type: 'Organization' } },
+    'https://api.github.com/search/code?q=filename:SKILL.md+org:Empty&per_page=100&page=1': { status: 200, body: { total_count: 0, items: [] } },
+  };
+  const page = await openPage(withServerToken(recording) as typeof fetch);
+  await page.scan('https://github.com/Empty');
+  assert.match(page.results.textContent, /0 repositories · 0 skills/);
+  assert.match(page.results.textContent, /No SKILL\.md files found in this organization's repositories\./);
+  assert.equal(page.filter.hidden, true);
+});
+
+test('page: an organization without the server\'s GITHUB_TOKEN → says where to set it, and asks GitHub nothing', async (t) => {
+  const upstream = github({});
+  const { server, port } = await startServer({ fetch: upstream.fetch });
+  t.after(() => server.close());
+  const page = await openPage(servedFrom(port));
+  await page.scan('https://github.com/JetBrains');
+  assert.equal(page.status.textContent, 'Scanning every repository of https://github.com/JetBrains needs GitHub code search, which needs a token; start npm run serve with GITHUB_TOKEN set');
+  assert.equal(page.status.className, 'status error');
+  assert.deepEqual(upstream.requests, []);
+});
+
+test('page: an organization with the server\'s GITHUB_TOKEN → through the server, with the token', async (t) => {
+  const upstream = github(recorded('Kotlin'));
+  const { server, port } = await startServer({ token: 'secret-token', fetch: upstream.fetch });
+  t.after(() => server.close());
+  const page = await openPage(servedFrom(port));
+  await page.scan('https://github.com/Kotlin');
+  assert.equal(page.status.textContent, '');
+  assert.match(page.results.textContent, /4 repositories · 30 skills/);
+  for (const request of upstream.requests.filter((r) => r.url.startsWith('https://api.github.com/'))) {
+    assert.equal(request.authorization, 'Bearer secret-token', request.url);
+  }
 });
