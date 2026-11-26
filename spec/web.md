@@ -7,7 +7,8 @@ Every `SKILL.md`: **name**, **description**, **link** and the Markdown **body** 
 ## Architecture
 `src/web.ts` → bundled by esbuild → `web/web.js`, loaded by `web/index.html`.
 The browser backend (`src/browser.ts`) calls the GitHub API directly from the page.
-`src/serve.ts` serves the static files.
+`src/serve.ts` serves the static files in `web/` and nothing outside it: a path that resolves outside `web/` (for example `/../package.json`) is a 404.
+It listens on `127.0.0.1` only (`HOST` and `PORT` override).
 ## Commands
 - `npm run build:web`: bundle for the browser
 - `npm run serve`: build and start the server

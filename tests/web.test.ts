@@ -1,12 +1,13 @@
 // Integration tests for the browser backend: the same scan, but returning structured results with
 // SKILL.md bodies. Every spec case in spec/web.md and spec/analysis.md that applies to the web view.
 import assert from 'node:assert/strict';
-import { createServer, type Server } from 'node:http';
+import { get, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { join, extname } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { createBrowserBackend } from '../src/browser.ts';
+import { createWebServer } from '../src/serve.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
 import { recorded, EXAMPLE_COMMIT } from './helpers.ts';
 
@@ -192,25 +193,24 @@ test('run catches errors and returns them as text', async () => {
 // --- serve: static file server ---
 
 const WEB = fileURLToPath(new URL('../web', import.meta.url));
-const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'application/javascript' };
-
 function startServer(): Promise<{ server: Server; port: number }> {
   return new Promise((resolve) => {
-    const server = createServer(async (req, res) => {
-      const path = req.url === '/' ? '/index.html' : req.url ?? '/index.html';
-      try {
-        const data = await readFile(join(WEB, path));
-        res.writeHead(200, { 'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream' });
-        res.end(data);
-      } catch {
-        res.writeHead(404);
-        res.end('Not found');
-      }
-    });
-    server.listen(0, () => {
+    const server = createWebServer();
+    server.listen(0, '127.0.0.1', () => {
       const addr = server.address();
       resolve({ server, port: typeof addr === 'object' && addr ? addr.port : 0 });
     });
+  });
+}
+
+/** A request with the path sent as is: fetch would normalize the `..` away. */
+function rawGet(port: number, path: string): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    get({ host: '127.0.0.1', port, path }, (res) => {
+      let body = '';
+      res.on('data', (chunk) => (body += chunk));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+    }).on('error', reject);
   });
 }
 
@@ -244,6 +244,16 @@ test('serve: unknown path returns 404', async (t) => {
   const body = await res.text();
   assert.equal(body, 'Not found');
 });
+
+for (const path of ['/../package.json', '/%2e%2e/package.json', '/..%2fpackage.json', '/../../../../etc/hostname']) {
+  test(`serve: path traversal ${path} returns 404`, async (t) => {
+    const { server, port } = await startServer();
+    t.after(() => server.close());
+    const res = await rawGet(port, path);
+    assert.equal(res.status, 404);
+    assert.equal(res.body, 'Not found');
+  });
+}
 
 test('index.html has the input field, scan button, and result container', async () => {
   const html = await readFile(join(WEB, 'index.html'), 'utf8');

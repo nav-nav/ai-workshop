@@ -2,8 +2,7 @@
 // token. No Node APIs here.
 import { run } from './commands.ts';
 import { openGitHub, type Fetch } from './core/github.ts';
-import { skillLink, type Repository, type Skill } from './core/model.ts';
-import { parseSkill } from './core/parse.ts';
+import { skillLink, type Repository } from './core/model.ts';
 import { scan, type ScanResult } from './core/scan.ts';
 
 export type BrowserOptions = {
@@ -45,22 +44,15 @@ export function createBrowserBackend(options: BrowserOptions = {}) {
 
     /** Scans a GitHub URL and returns structured results with SKILL.md bodies. */
     async scan(url: string): Promise<WebScanResult> {
-      const source = await open(url);
-      const result = await scan(source);
-      const skills: WebSkill[] = await Promise.all(
-        result.skills.map(async (skill) => {
-          const bytes = await source.read(skill.path);
-          const parsed = bytes ? parseSkill(new TextDecoder().decode(bytes)) : { body: '', description: '' };
-          return {
-            name: skill.name,
-            description: skill.description,
-            link: skillLink(result.repository, skill),
-            path: skill.path,
-            copies: skill.copies,
-            body: parsed.body,
-          };
-        }),
-      );
+      const result = await scan(await open(url));
+      const skills: WebSkill[] = result.skills.map((skill) => ({
+        name: skill.name,
+        description: skill.description,
+        link: skillLink(result.repository, skill),
+        path: skill.path,
+        copies: skill.copies,
+        body: skill.body ?? '',
+      }));
       return { repository: result.repository, skills, warnings: result.warnings };
     },
   };
