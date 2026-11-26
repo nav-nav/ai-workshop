@@ -6752,7 +6752,8 @@ function renderRepository(container, result, heading) {
   const list = document.createElement("div");
   list.className = "skills";
   for (const skill of result.skills) {
-    const card = document.createElement("div");
+    const card = document.createElement("button");
+    card.type = "button";
     card.className = "skill-card";
     card.dataset.name = skill.name.toLowerCase();
     card.dataset.description = (skill.description ?? "").toLowerCase();

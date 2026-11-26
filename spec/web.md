@@ -3,7 +3,7 @@ A local page at `http://localhost:3000`.
 ## Input
 A **GitHub repository** URL, or an **organization's or user's** (`https://github.com/<owner>`), typed into the field.
 ## Layout
-A split-panel layout: the **skill list** on the right, the **detail panel** on the left. Clicking a skill in the list shows its **name**, **description**, **link** and Markdown **body** in the detail panel; the clicked card is highlighted. The detail panel is hidden until a skill is clicked, and cleared on each new scan.
+A split-panel layout: the **skill list** on the right — also before a skill is selected, while the detail panel is hidden — and the **detail panel** on the left. Each skill in the list is a button: Tab reaches it, and a click, Enter or Space selects it. Selecting a skill shows its **name**, **description**, **link** and Markdown **body** in the detail panel; the selected card is highlighted. The detail panel is hidden until a skill is selected, and cleared on each new scan.
 ## Output
 Every `SKILL.md`: **name** and **description** in the skill list on the right.
 ## Organization or user

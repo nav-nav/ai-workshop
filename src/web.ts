@@ -41,6 +41,7 @@ filter.addEventListener('input', () => {
     const description = card.dataset.description ?? '';
     card.hidden = !!query && !name.includes(query) && !description.includes(query);
   }
+  // An owner's scan: a repository without a matching skill is hidden with its cards.
   const groups = results.querySelectorAll('.repo-group') as NodeListOf<HTMLElement>;
   for (const group of groups) {
     const groupCards = [...(group.querySelectorAll('.skill-card') as NodeListOf<HTMLElement>)];
@@ -53,6 +54,7 @@ function render(result: WebScanResult | WebOwnerResult) {
   if (renderRepository(results, result, 'h2') > 0) filter.hidden = false;
 }
 
+/** The owner, then each of its repositories with skills, as a group the filter can hide. */
 function renderOwner(result: WebOwnerResult) {
   const repositories = result.repositories.length;
   const skills = result.repositories.reduce((sum, repository) => sum + repository.skills.length, 0);
@@ -81,6 +83,7 @@ function renderOwner(result: WebOwnerResult) {
   if (skills > 0) filter.hidden = false;
 }
 
+/** One repository's header, warnings and skill cards; returns how many skills it has. */
 function renderRepository(container: HTMLElement, result: WebScanResult, heading: 'h2' | 'h3'): number {
   const header = document.createElement('div');
   header.className = 'repo-header';
@@ -101,7 +104,9 @@ function renderRepository(container: HTMLElement, result: WebScanResult, heading
   const list = document.createElement('div');
   list.className = 'skills';
   for (const skill of result.skills) {
-    const card = document.createElement('div');
+    // A button, so the keyboard reaches it: Tab focuses it, Enter or Space selects it.
+    const card = document.createElement('button');
+    card.type = 'button';
     card.className = 'skill-card';
     card.dataset.name = skill.name.toLowerCase();
     card.dataset.description = (skill.description ?? '').toLowerCase();

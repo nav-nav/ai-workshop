@@ -118,9 +118,11 @@
       overflow-y: auto;
     }
 
+    /* On the right even while the detail panel is hidden and the list is the only item. */
     .skill-list {
       flex: 0 0 340px;
       min-width: 0;
+      margin-left: auto;
     }
 
     .filter {
@@ -161,6 +163,11 @@
     .empty { color: #6e7781; font-style: italic; }
 
     .skill-card {
+      display: block;
+      width: 100%;
+      text-align: left;
+      font: inherit;
+      color: inherit;
       background: #fff;
       border: 1px solid #d1d9e0;
       border-radius: 6px;
@@ -170,7 +177,9 @@
       font-size: 0.875rem;
     }
 
+    .skill-card[hidden] { display: none; }
     .skill-card:hover { background: #f6f8fa; }
+    .skill-card:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
     .skill-card.selected { border-color: #0969da; background: #ddf4ff; }
   </style>
 </head>

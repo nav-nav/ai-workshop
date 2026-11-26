@@ -306,6 +306,9 @@ test('index.html has the input field, scan button, and result container', async 
 
 /** An element with just what src/web.ts touches. */
 class FakeElement {
+  tagName: string;
+  constructor(tagName = '') { this.tagName = tagName; }
+  type = '';
   className = '';
   value = '';
   hidden = false;
@@ -362,7 +365,7 @@ async function openPage(fetch: typeof globalThis.fetch) {
   const window: Record<string, unknown> = {
     fetch,
     TextDecoder,
-    document: { getElementById: (id: string) => elements[id] ?? null, createElement: () => new FakeElement() },
+    document: { getElementById: (id: string) => elements[id] ?? null, createElement: (tag: string) => new FakeElement(tag.toUpperCase()) },
   };
   let windowStatus = '';
   Object.defineProperty(window, 'status', { get: () => windowStatus, set: (value) => { windowStatus = String(value); } });
@@ -589,6 +592,31 @@ test('page: clicking a skill highlights it as selected', async () => {
   page.select(1);
   assert.ok(!cards[0].className.includes('selected'), 'first card is deselected');
   assert.ok(cards[1].className.includes('selected'), 'second card is selected');
+});
+
+test('page: each skill card is a button, so the keyboard reaches it (Tab) and selects it (Enter, Space)', async () => {
+  const page = await openPage(replay(multiSkillRecording()) as typeof fetch);
+  await page.scan('https://github.com/JetBrains/multi');
+  const cards = page.results.querySelectorAll('.skill-card');
+  assert.equal(cards.length, 3);
+  for (const card of cards) {
+    // A <button> is in the tab order, and a browser turns Enter and Space on it into a click.
+    assert.equal(card.tagName, 'BUTTON', card.dataset.name);
+    assert.equal(card.type, 'button', `${card.dataset.name}: not a submit button`);
+  }
+  page.select(1);
+  assert.match(page.detail.textContent, /deploy/);
+});
+
+test('index.html keeps the skill list on the right while the detail panel is hidden', async () => {
+  const html = await readFile(join(WEB, 'index.html'), 'utf8');
+  // The detail panel comes first (left); the list is pushed right even when it is the only flex item.
+  assert.ok(html.indexOf('id="detail-panel"') < html.indexOf('class="skill-list"'), 'the detail panel before the list');
+  const rule = /\.skill-list\s*\{([^}]*)\}/.exec(html)?.[1];
+  assert.ok(rule, 'a .skill-list rule');
+  assert.match(rule, /margin-left:\s*auto/);
+  // A button card is display: block, which would override the `hidden` attribute the filter sets.
+  assert.match(html, /\.skill-card\[hidden\]\s*\{\s*display:\s*none;?\s*\}/);
 });
 
 test('page: detail panel is cleared on new scan', async () => {
