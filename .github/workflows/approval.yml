@@ -1,0 +1,42 @@
+# The approval gate for pull requests: at least one approving review, and no reviewer whose latest
+# review requests changes. It lives apart from ci.yml so that submitting or dismissing a review
+# recomputes it without re-running the tests.
+name: Approval
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+  pull_request_review:
+    types: [submitted, dismissed]
+permissions:
+  pull-requests: read
+concurrency:
+  group: approval-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  approval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check for at least one approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          NAME: ${{ github.event.repository.name }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # Only each reviewer's latest approving or change-requesting review counts, so a withdrawn
+          # approval or a dismissed review no longer does.
+          STATES=$(gh api graphql -F owner="$OWNER" -F name="$NAME" -F number="$NUMBER" \
+            -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){latestOpinionatedReviews(first:100){nodes{state}}}}}' \
+            --jq '.data.repository.pullRequest.latestOpinionatedReviews.nodes[].state')
+          APPROVALS=$(grep -cx APPROVED <<< "$STATES" || true)
+          CHANGES_REQUESTED=$(grep -cx CHANGES_REQUESTED <<< "$STATES" || true)
+          echo "Found $APPROVALS approval(s) and $CHANGES_REQUESTED change request(s)"
+          if [ "$CHANGES_REQUESTED" -gt 0 ]; then
+            echo "::error::A reviewer has requested changes; this PR cannot be merged until they approve or their review is dismissed."
+            exit 1
+          fi
+          if [ "$APPROVALS" -lt 1 ]; then
+            echo "::error::At least one approving review is required before this PR can be merged."
+            exit 1
+          fi
