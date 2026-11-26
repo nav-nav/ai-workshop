@@ -14,15 +14,13 @@ export default {
     const filter = page.locator('#filter');
     expect(await filter.isVisible(), 'filter field is visible after a scan with skills');
 
-    const totalCards = await page.evaluate(() =>
-      document.querySelectorAll('.skill-card').length);
+    const totalCards = await page.locator('.skill-card').count();
 
     // Filter by a term that matches some but not all.
     await filter.pressSequentially('java', { delay: 80 });
     await pause(1000);
 
-    const visibleAfterFilter = await page.evaluate(() =>
-      [...document.querySelectorAll('.skill-card')].filter((c) => !(c as HTMLElement).hidden).length);
+    const visibleAfterFilter = await page.locator('.skill-card:not([hidden])').count();
     expect(visibleAfterFilter > 0, 'at least one card matches "java"');
     expect(visibleAfterFilter < totalCards, 'some cards are hidden by the filter');
 
@@ -31,8 +29,7 @@ export default {
     await filter.dispatchEvent('input');
     await pause(500);
 
-    const visibleAfterClear = await page.evaluate(() =>
-      [...document.querySelectorAll('.skill-card')].filter((c) => !(c as HTMLElement).hidden).length);
+    const visibleAfterClear = await page.locator('.skill-card:not([hidden])').count();
     expect(visibleAfterClear === totalCards, `clearing restores all ${totalCards} cards, got ${visibleAfterClear}`);
     await pause(500);
   },

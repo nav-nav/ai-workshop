@@ -16,13 +16,11 @@ export default {
     await pause(1000);
 
     // Only cards matching "kdoc" (case-insensitive) in name or description remain.
-    const visibleCards = await page.evaluate(() =>
-      [...document.querySelectorAll('.skill-card')].filter((c) => !(c as HTMLElement).hidden).length);
+    const visibleCards = await page.locator('.skill-card:not([hidden])').count();
     expect(visibleCards === 3, `expected 3 cards matching "KDOC", got ${visibleCards}`);
 
     // Repositories without a match are hidden.
-    const hiddenGroups = await page.evaluate(() =>
-      [...document.querySelectorAll('.repo-group')].filter((g) => (g as HTMLElement).hidden).length);
+    const hiddenGroups = await page.locator('.repo-group[hidden]').count();
     expect(hiddenGroups === 2, `expected 2 hidden repository groups, got ${hiddenGroups}`);
 
     // Clear: all 30 cards and all 4 groups return.
@@ -30,12 +28,10 @@ export default {
     await filter.dispatchEvent('input');
     await pause(500);
 
-    const restoredCards = await page.evaluate(() =>
-      [...document.querySelectorAll('.skill-card')].filter((c) => !(c as HTMLElement).hidden).length);
+    const restoredCards = await page.locator('.skill-card:not([hidden])').count();
     expect(restoredCards === 30, `expected 30 cards after clearing, got ${restoredCards}`);
 
-    const restoredGroups = await page.evaluate(() =>
-      [...document.querySelectorAll('.repo-group')].filter((g) => !(g as HTMLElement).hidden).length);
+    const restoredGroups = await page.locator('.repo-group:not([hidden])').count();
     expect(restoredGroups === 4, `expected 4 visible groups after clearing, got ${restoredGroups}`);
     await pause(500);
   },
