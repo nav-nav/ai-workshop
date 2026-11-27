@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { openGitHub, openGitHubOwner, parseGitHubOwner, parseGitHubUrl } from '../src/core/github.ts';
 import { parseSkill } from '../src/core/parse.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
-import { atlas, CLI, EXAMPLE_COMMIT, FIXTURE, privately } from './helpers.ts';
+import { atlas, CLI, EXAMPLE_COMMIT, FIXTURE, privately, recorded } from './helpers.ts';
 
 const fixture = await atlas(['scan', FIXTURE]);
 const example = await atlas(['scan', 'github.com/JetBrains/example']);
@@ -132,6 +132,51 @@ test('a GitHub URL with only an owner is an organization or a user; one with a r
   assert.deepEqual(parseGitHubOwner('https://github.com/JetBrains'), { owner: 'JetBrains' });
   for (const url of ['https://github.com/JetBrains/kotlin', 'https://github.com/', 'https://github.com/a/b/c', 'https://gitlab.com/JetBrains', 'JetBrains']) {
     assert.equal(parseGitHubOwner(url), undefined, url);
+  }
+});
+
+/** Addresses GitHub's address bar shows while looking at JetBrains/koog (issue #39). */
+const KOOG_BROWSER_URLS = [
+  'https://github.com/JetBrains/koog/tree/develop',
+  'https://github.com/JetBrains/koog/tree/feature/a-b',
+  'https://github.com/JetBrains/koog/blob/develop/README.md',
+  'https://github.com/JetBrains/koog/pulls',
+  'https://github.com/JetBrains/koog/issues?q=is%3Aopen',
+  'https://github.com/JetBrains/koog#readme',
+  'https://github.com/JetBrains/koog/#readme',
+  'https://github.com/JetBrains/koog?tab=readme-ov-file',
+  'https://github.com/JetBrains/koog.git#readme',
+];
+
+test("a repository URL copied from the browser (a branch, a file, #readme) is the repository's (issue #39)", () => {
+  for (const url of KOOG_BROWSER_URLS) {
+    assert.deepEqual(parseGitHubUrl(url), { owner: 'JetBrains', repo: 'koog' }, url);
+    assert.equal(parseGitHubOwner(url), undefined, url);
+  }
+  // A dot in the name is the name's, not the start of something else.
+  assert.deepEqual(parseGitHubUrl('https://github.com/JetBrains/koog.github.io/tree/main'), { owner: 'JetBrains', repo: 'koog.github.io' });
+  for (const url of ['https://github.com/JetBrains/koog-x', 'https://github.com/JetBrains/koogx/tree/develop', 'https://gitlab.com/JetBrains/koog/tree/develop', 'https://github.com/JetBrains/koog tree']) {
+    assert.notDeepEqual(parseGitHubUrl(url), { owner: 'JetBrains', repo: 'koog' }, url);
+  }
+});
+
+test("an owner URL copied from the browser (?tab=repositories, #fragment) is the owner's (issue #39)", async () => {
+  for (const url of ['https://github.com/JetBrains?tab=repositories', 'https://github.com/JetBrains/?tab=repositories', 'https://github.com/JetBrains#top']) {
+    assert.deepEqual(parseGitHubOwner(url), { owner: 'JetBrains' }, url);
+    assert.equal(parseGitHubUrl(url), undefined, url);
+  }
+  const result = await atlas(['scan', 'https://github.com/JetBrains?tab=repositories'], { recording: {}, search: false });
+  assert.equal(result.code, 1);
+  assert.equal(result.stderr, 'Scanning every repository of https://github.com/JetBrains needs GitHub code search, which needs a token; set GITHUB_TOKEN');
+});
+
+test('scan <a repository URL copied from the browser> scans the repository on its default branch (issue #39)', async () => {
+  const plain = await atlas(['scan', 'https://github.com/JetBrains/koog'], { recording: recorded('JetBrains/koog') });
+  assert.equal(plain.code, 0, plain.stderr);
+  assert.match(plain.stdout, /^JetBrains\/koog · 4 skills\n/);
+  for (const url of KOOG_BROWSER_URLS) {
+    const result = await atlas(['scan', url], { recording: recorded('JetBrains/koog') });
+    assert.deepEqual(result, plain, url);
   }
 });
 

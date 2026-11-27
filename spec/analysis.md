@@ -1,6 +1,8 @@
 # Repository analysis
 ## Input
 A **GitHub repository** URL, a GitHub **organization or user** URL (`https://github.com/<owner>`), or a local directory
+- A repository URL is `https://github.com/<owner>/<repo>`, with or without the scheme, `www.` or `.git`; whatever GitHub's address bar adds after it is ignored: a further path (`/tree/<branch>`, `/blob/<branch>/README.md`, `/pulls`, `/issues`), a `?query` or a `#fragment` (`#readme`). The repository is scanned on its *default branch* even from `/tree/<branch>` (issue #39)
+- An owner URL likewise ignores a `?query` (`?tab=repositories`) or a `#fragment`
 ## Output
 Every `SKILL.md`: **name**, **description**, **link**
 ## Architecture
