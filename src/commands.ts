@@ -1,6 +1,6 @@
 // The skill-atlas commands. The same code serves the Node CLI and the browser
 // terminal: everything that differs between them comes in through the context.
-import { clusterPrompt, parseClusters, type Cluster } from './core/cluster.ts';
+import { clusterKeys, clusterPrompt, parseClusters, resolveClusters } from './core/cluster.ts';
 import { AtlasError } from './core/errors.ts';
 import { skillLink, type Owner, type Repository, type Skill } from './core/model.ts';
 import { scan, scanOwner, type OwnerSource, type ScanResult, type Source } from './core/scan.ts';
@@ -53,53 +53,43 @@ async function clusterCommand(args: string[], context: Context) {
   const opened = await context.open(args[0]);
   if ('sources' in opened) {
     const result = await scanOwner(opened);
-    const allSkills = result.repositories.flatMap((r) => r.skills.map((s) => ({ ...s, repository: r.repository.id })));
-    if (allSkills.length === 0) {
-      context.print(`${result.owner.login} · 0 skills`);
-      return;
-    }
-    const clusters = await askClusters(allSkills, context.ask);
-    const skillsByName = new Map(allSkills.map((s) => [s.name, s]));
-    const total = allSkills.length;
-    context.print(`${result.owner.login} · ${count(total, 'skill', 'skills')} · ${count(clusters.length, 'cluster', 'clusters')}`);
-    printClusters(clusters, skillsByName, context);
+    const skills = result.repositories.flatMap((r) => r.skills.map((s) => ({ ...s, repository: r.repository.id })));
+    await printClustered(result.owner.login, skills, context.ask, context);
     for (const warning of result.warnings) context.error(`warning: ${warning}`);
     for (const r of result.repositories) {
       for (const warning of r.warnings) context.error(`warning: ${r.repository.id}: ${warning}`);
     }
   } else {
     const result = await scan(opened);
-    if (result.skills.length === 0) {
-      context.print(`${result.repository.id} · 0 skills`);
-      return;
-    }
-    const clusters = await askClusters(result.skills, context.ask);
-    const skillsByName = new Map(result.skills.map((s) => [s.name, s]));
-    context.print(`${result.repository.id} · ${count(result.skills.length, 'skill', 'skills')} · ${count(clusters.length, 'cluster', 'clusters')}`);
-    printClusters(clusters, skillsByName, context);
+    await printClustered(result.repository.id, result.skills, context.ask, context);
     for (const warning of result.warnings) context.error(`warning: ${warning}`);
   }
 }
 
-async function askClusters(skills: { name: string; description: string }[], ask: (prompt: string) => Promise<string>): Promise<Cluster[]> {
-  const prompt = clusterPrompt(skills);
-  const response = await ask(prompt);
-  return parseClusters(response);
-}
-
-function printClusters(clusters: Cluster[], skillsByName: Map<string, Skill>, context: Context) {
+/**
+ * `<id> · N skills · M clusters`, then each cluster after a blank line: its name, then each skill,
+ * by the key Claude was given, with its first sentence. Claude's answer is checked against the
+ * scanned skills first (see resolveClusters).
+ */
+async function printClustered(id: string, skills: Skill[], ask: (prompt: string) => Promise<string>, context: Context) {
+  if (skills.length === 0) {
+    context.print(`${id} · 0 skills`);
+    return;
+  }
+  const keys = clusterKeys(skills);
+  const keyOf = new Map(skills.map((skill, i) => [skill, keys[i]]));
+  const answer = parseClusters(await ask(clusterPrompt(skills, keys)));
+  const { clusters, warnings } = resolveClusters(answer, skills, keys);
+  context.print(`${id} · ${count(skills.length, 'skill', 'skills')} · ${count(clusters.length, 'cluster', 'clusters')}`);
   for (const cluster of clusters) {
     context.print('');
     context.print(cluster.cluster);
-    for (const name of cluster.skills) {
-      const skill = skillsByName.get(name);
-      if (skill) {
-        context.print(skill.description ? `  ${skill.name} — ${firstSentence(skill.description)}` : `  ${skill.name}`);
-      } else {
-        context.print(`  ${name}`);
-      }
+    for (const skill of cluster.skills) {
+      const key = keyOf.get(skill);
+      context.print(skill.description ? `  ${key} — ${firstSentence(skill.description)}` : `  ${key}`);
     }
   }
+  for (const warning of warnings) context.error(`warning: ${warning}`);
 }
 
 /**
