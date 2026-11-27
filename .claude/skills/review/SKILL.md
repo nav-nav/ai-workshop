@@ -19,14 +19,23 @@ including uncommitted changes.
 
 ```bash
 git fetch -q origin main
-git diff origin/main...HEAD --stat -- . ':!memory/' && git diff origin/main...HEAD -- . ':!memory/'  # committed
-git diff HEAD -- . ':!memory/'                                      # uncommitted
+git diff origin/main...HEAD --stat -- ':/' ':(top,exclude,glob)memory/*.md' && git diff origin/main...HEAD -- ':/' ':(top,exclude,glob)memory/*.md'  # committed
+git diff HEAD -- ':/' ':(top,exclude,glob)memory/*.md'                # uncommitted
+git diff origin/main...HEAD --name-status -- ':(top)memory/' && git diff origin/main...HEAD -- ':(top)memory/'  # the notes
 git log --format='%h %s%n%b' origin/main..HEAD                      # the commits
 gh pr diff <number> && gh pr view <number> --json title,body,commits  # a pull request
 ```
 
-Never review the notes in `memory/` (written by `/update-memory`): leave them out of the diff, and
-do not read them or report anything about them. For a pull request, skip their hunks in `gh pr diff`.
+The pathspecs start at the repository root (`:/`, `top`), so they show the whole change from any
+directory. Only the notes `memory/*.md` (written by `/update-memory`) are left out; any other file
+under `memory/` stays in the diff and is reviewed like the rest.
+
+Do not review the notes for behaviour: don't judge their content or report on it. Still check their
+hunks (`-- ':(top)memory/'`, or their hunks in `gh pr diff`), and report as a **blocker**:
+
+- a secret or personal data in a note: a token, password, key, credential or private address
+- anything other than added (`A`) files directly in `memory/` named `*.md`: an edited, deleted or
+  renamed note, a subdirectory or another file type
 
 Read [spec/](../../../spec/) and [AGENTS.md](../../../AGENTS.md) before you judge behaviour.
 Read each changed file in full, not just its hunks.

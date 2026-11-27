@@ -21,7 +21,8 @@ what the next person would not get from the code, [spec/](../../../spec/), `AGEN
 - surprises and gotchas: a command that fails in a non-obvious way, and its fix
 - an approach that was tried and dropped, and why
 - a decision the user made that isn't written down anywhere else
-- environment facts: needed tokens, flaky steps, slow steps, ordering constraints
+- environment facts: which tokens or env vars are needed (names only, never values), flaky steps,
+  slow steps, ordering constraints
 
 Leave out the diff, a list of changed files, anything already in the commit message, and secrets
 (tokens, credentials, personal data). If the task taught nothing new, say so and write no note.
