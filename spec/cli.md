@@ -50,3 +50,5 @@ Build & Release
 - A skill whose name another repository's skill shares is shown as `<repo>/<name>`, for example `Kotlin/a/deploy`
 - Warnings about Claude's answer: `warning: claude left out deploy, testing; listed under Other`
 - No skills → `<id> · 0 skills`, no clustering
+- `claude` not installed → `claude is not installed; install it from https://claude.ai/download`, exit code 1
+- `claude` fails → `claude exited with code <N>: <its stderr>`, exit code 1, even when it exits before reading the prompt
