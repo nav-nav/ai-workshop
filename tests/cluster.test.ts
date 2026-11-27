@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { clusterKeys, clusterPrompt, parseClusters } from '../src/core/cluster.ts';
+import { askClaude } from '../src/claude.ts';
 import { AtlasError } from '../src/core/errors.ts';
 import { run } from '../src/commands.ts';
 import { isGitHubUrl, openGitHubUrl } from '../src/core/github.ts';
@@ -388,4 +389,26 @@ test('cluster shows the description first sentence only', async () => {
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /verbose — First sentence\.$/m);
   assert.doesNotMatch(result.stdout, /Second sentence/);
+});
+
+// --- askClaude ---
+
+test('askClaude returns what the command prints for the prompt on stdin', async () => {
+  const answer = await askClaude('[{"cluster": "A", "skills": ["x"]}]', process.execPath, ['-e', 'process.stdin.pipe(process.stdout)']);
+  assert.equal(answer, '[{"cluster": "A", "skills": ["x"]}]');
+});
+
+test('askClaude reports the exit code and stderr of a command that exits before reading the prompt', async () => {
+  const prompt = 'x'.repeat(4 * 1024 * 1024); // far over the pipe buffer, like a large organization
+  await assert.rejects(
+    askClaude(prompt, process.execPath, ['-e', 'console.error("not logged in"); process.exit(3)']),
+    (error: unknown) => error instanceof AtlasError && error.message === 'claude exited with code 3: not logged in',
+  );
+});
+
+test('askClaude says claude is not installed when the command does not exist', async () => {
+  await assert.rejects(
+    askClaude('prompt', 'skill-atlas-no-such-command'),
+    (error: unknown) => error instanceof AtlasError && /claude is not installed/.test(error.message),
+  );
 });
