@@ -28,6 +28,7 @@ The page cannot read environment variables, so:
 - `GET /api/config` → `{"token": true | false}`: whether the server has one; *never the token*. The page asks before every scan.
 - `GET /api/github?url=<GitHub URL>` → GitHub's answer, status and body. The server adds `Authorization: Bearer $GITHUB_TOKEN` for `api.github.com`; raw files go without it, as in the CLI.
   - Only `https://api.github.com/…` and `https://raw.githubusercontent.com/…`; any other URL → 400.
+  - GitHub cannot be reached (the server's fetch throws, or the connection drops while GitHub's body is read) → 502 `Cannot reach GitHub: <message> (<cause>)`, for example `fetch failed (read ECONNRESET)`. The page tries it again as any 502 (`spec/analysis.md`); for an organization, a repository still failing is skipped with a warning.
   - Only with the `X-Skill-Atlas: 1` header and a `Host` that is `localhost` or an IP address → else 403, so another site open in the browser cannot use the token (cross-site requests, DNS rebinding). With `HOST` set beyond `127.0.0.1`, whoever reaches the server can.
 - Rate limit: with the server's token, "GitHub rate limit reached; try again in a minute"; without, "GitHub rate limit reached; start npm run serve with GITHUB_TOKEN set".
 ## Commands

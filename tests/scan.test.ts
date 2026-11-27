@@ -10,8 +10,9 @@ import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { openGitHub, openGitHubOwner, parseGitHubOwner, parseGitHubUrl } from '../src/core/github.ts';
 import { parseSkill } from '../src/core/parse.ts';
+import { scanOwner } from '../src/core/scan.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
-import { atlas, CLI, EXAMPLE_COMMIT, FIXTURE } from './helpers.ts';
+import { atlas, CLI, EXAMPLE_COMMIT, FIXTURE, NO_WAIT } from './helpers.ts';
 
 const fixture = await atlas(['scan', FIXTURE]);
 const example = await atlas(['scan', 'github.com/JetBrains/example']);
@@ -223,6 +224,113 @@ test('a repository code search still finds, but GitHub no longer has → a warni
   assert.equal(result.code, 0, result.stderr);
   assert.equal(result.stdout.split('\n')[0], 'Org · 1 repository · 1 skill');
   assert.equal(result.stderr, 'warning: Org/gone: Repository not found: https://github.com/Org/gone; skipped');
+});
+
+test('an organization: a repository GitHub cannot be reached for → a warning, the others are scanned (issue #30)', async () => {
+  const items: [string, string][] = [['Org/broken', 'SKILL.md'], ['Org/cut', 'SKILL.md'], ['Org/down', 'SKILL.md'], ['Org/kept', 'x/SKILL.md'], ['Org/offline', 'SKILL.md'], ['Org/unread', 'y/SKILL.md']];
+  const recording = ownerRecording('Org', 'Organization', [{ total: 6, items }], ['Org/kept', 'Org/unread'], { 'Org/kept:x/SKILL.md': SKILL('x', 'Kept.') });
+  // GitHub's own error: not tried again, but still only this repository is lost.
+  recording['https://api.github.com/repos/Org/broken'] = { status: 500, body: { message: 'Server Error' } };
+  // What src/serve.ts answers the page when its own fetch throws, on every try.
+  recording['https://api.github.com/repos/Org/down'] = { status: 502, body: { message: 'Cannot reach GitHub: fetch failed' } };
+  // Org/offline is not recorded: the fetch throws, as Node's does on a connection reset.
+  // Org/unread resolves, but GitHub does not serve its SKILL.md.
+  const unread = `https://raw.githubusercontent.com/Org/unread/${OWNER_COMMIT}/y/SKILL.md`;
+  recording[unread] = { status: 503, body: 'Service Unavailable' };
+  // Org/cut answers its headers, then the connection drops while its body is read, on every try.
+  const cut = 'https://api.github.com/repos/Org/cut';
+
+  const requested: string[] = [];
+  const answer = replay(recording);
+  const fetch = (url: string, init?: { headers?: Record<string, string> }) => (requested.push(url), url === cut ? Promise.resolve(cutOff()) : answer(url, init));
+  const result = await scanOwner(await openGitHubOwner('https://github.com/Org', { fetch, token: 'test', retryDelays: NO_WAIT }));
+  assert.deepEqual(result.repositories.map((repository) => [repository.repository.id, repository.skills.map((skill) => skill.name)]), [['Org/kept', ['x']]]);
+  assert.deepEqual(result.warnings, [
+    'Org/broken: GitHub answered 500 for https://api.github.com/repos/Org/broken: Server Error; skipped',
+    'Org/cut: Cannot reach GitHub: terminated (other side closed); skipped',
+    'Org/down: GitHub answered 502 for https://api.github.com/repos/Org/down: Cannot reach GitHub: fetch failed; skipped',
+    'Org/offline: Cannot reach GitHub: not recorded: https://api.github.com/repos/Org/offline; skipped',
+    `Org/unread: GitHub answered 503 for ${unread}; skipped`,
+  ]);
+  // Each request that failed with a network error or a 502, 503 or 504 was tried three times; the others once.
+  const tries = (url: string) => requested.filter((item) => item === url).length;
+  assert.equal(tries('https://api.github.com/repos/Org/down'), 3);
+  assert.equal(tries('https://api.github.com/repos/Org/offline'), 3);
+  assert.equal(tries(unread), 3);
+  assert.equal(tries(cut), 3);
+  assert.equal(tries('https://api.github.com/repos/Org/kept'), 1);
+  assert.equal(tries('https://api.github.com/repos/Org/broken'), 1);
+
+  // The CLI prints what was scanned, the warnings, and exits 0.
+  const cli = await atlas(['scan', 'https://github.com/Org'], { recording });
+  assert.equal(cli.code, 0, cli.stderr);
+  assert.equal(cli.stdout.split('\n')[0], 'Org · 1 repository · 1 skill');
+  // The recording has no cut-off body: there Org/cut is not answered at all, and skipped the same way.
+  const expected = result.warnings.map((warning) => (warning.startsWith('Org/cut:') ? `Org/cut: Cannot reach GitHub: not recorded: ${cut}; skipped` : warning));
+  assert.deepEqual(cli.stderr.split('\n'), expected.map((warning) => `warning: ${warning}`));
+});
+
+/** GitHub's headers, then a connection that drops while the body is read, as Node's fetch reports it. */
+function cutOff(): Response {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"full_'));
+      controller.error(new TypeError('terminated', { cause: new Error('other side closed') }));
+    },
+  });
+  return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } });
+}
+
+test('a network error or a 502, 503 or 504 is tried again, and the scan goes on as if nothing happened (issue #30)', async () => {
+  const recording = ownerRecording('Org', 'Organization', [{ total: 1, items: [['Org/a', 'x/SKILL.md']] }], ['Org/a'], { 'Org/a:x/SKILL.md': SKILL('x', 'A.') });
+  const answer = replay(recording);
+  // The first try of each request fails, once in each way.
+  const failures = [
+    () => Promise.reject(new TypeError('fetch failed', { cause: new Error('read ECONNRESET') })),
+    () => Promise.resolve(new Response('{"message":"Bad Gateway"}', { status: 502 })),
+    () => Promise.resolve(new Response('', { status: 503 })),
+    () => Promise.resolve(new Response('', { status: 504 })),
+    // The headers arrive, then the connection drops while the body is read: the raw SKILL.md here.
+    () => Promise.resolve(cutOff()),
+  ];
+  const seen = new Set<string>();
+  const fetch = (url: string, init?: { headers?: Record<string, string> }) => {
+    if (seen.has(url) || failures.length === 0) return answer(url, init);
+    seen.add(url);
+    return failures.shift()!();
+  };
+  // With the default delays: the five failed tries wait 0.25 s each.
+  const started = Date.now();
+  const result = await scanOwner(await openGitHubOwner('https://github.com/Org', { fetch, token: 'test' }));
+  assert.ok(Date.now() - started >= 5 * 240, 'waited before each new try');
+  assert.equal(failures.length, 0, 'every kind of failure was met');
+  assert.deepEqual(result.warnings, []);
+  assert.deepEqual(result.repositories.map((repository) => repository.skills.map((skill) => skill.name)), [['x']]);
+});
+
+test('a single repository GitHub cannot be reached for, even after the retries → a clear message, exit code 1', async () => {
+  const requested: string[] = [];
+  const down = replay({ 'https://api.github.com/repos/JetBrains/example': { status: 503, body: { message: 'Service Unavailable' } } });
+  const fetch = (url: string, init?: { headers?: Record<string, string> }) => (requested.push(url), down(url, init));
+  await assert.rejects(openGitHub('https://github.com/JetBrains/example', { fetch, token: 'test', retryDelays: NO_WAIT }), {
+    message: 'GitHub answered 503 for https://api.github.com/repos/JetBrains/example: Service Unavailable',
+  });
+  assert.equal(requested.length, 3);
+  // A 500 is GitHub's own error, not a busy server: not tried again.
+  const broken = replay({ 'https://api.github.com/repos/JetBrains/example': { status: 500, body: { message: 'Server Error' } } });
+  requested.length = 0;
+  await assert.rejects(openGitHub('https://github.com/JetBrains/example', { fetch: (url, init) => (requested.push(url), broken(url, init)) }), {
+    message: 'GitHub answered 500 for https://api.github.com/repos/JetBrains/example: Server Error',
+  });
+  assert.equal(requested.length, 1);
+});
+
+test('an organization: the rate limit for one repository still stops the whole scan, which would only miss the rest', async () => {
+  const recording = ownerRecording('Org', 'Organization', [{ total: 2, items: [['Org/a', 'SKILL.md'], ['Org/b', 'SKILL.md']] }], ['Org/b'], {});
+  recording['https://api.github.com/repos/Org/a'] = { status: 403, body: { message: 'API rate limit exceeded for user ID 1.' } };
+  const result = await atlas(['scan', 'https://github.com/Org'], { recording });
+  assert.equal(result.code, 1);
+  assert.equal(result.stderr, 'GitHub rate limit reached; try again in a minute');
 });
 
 test("an organization: a repository's warnings start with its name, and the scan goes on", async () => {

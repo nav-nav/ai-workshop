@@ -1,4 +1,4 @@
-import { AtlasError } from './errors.ts';
+import { AtlasError, Unreachable } from './errors.ts';
 import { SKILL_ROOTS } from './find.ts';
 import type { Owner } from './model.ts';
 import { mapLimit } from './pool.ts';
@@ -18,6 +18,11 @@ export type GitHubOptions = {
    * one; `set GITHUB_TOKEN` by default.
    */
   rateLimitAdvice?: string;
+  /**
+   * How long to wait, in milliseconds, before each new try of a request that GitHub did not
+   * answer, or answered with 502, 503 or 504; `RETRY_DELAYS` by default.
+   */
+  retryDelays?: readonly number[];
 };
 
 const API = 'https://api.github.com';
@@ -101,8 +106,9 @@ export async function openGitHubOwner(input: string, options: GitHubOptions): Pr
       const { id: resolved, sha } = await resolve(github, id);
       return source(github, resolved, sha, byRepository.get(id)!, []);
     } catch (error) {
-      // Code search can lag behind: a repository deleted since it was indexed.
-      if (!(error instanceof NotFound)) throw error;
+      // Code search can lag behind: a repository deleted since it was indexed. Or GitHub did not
+      // answer for this one repository: the others are still worth scanning (issue #30).
+      if (!(error instanceof NotFound || error instanceof Unreachable)) throw error;
       return `${id}: ${error.message}; skipped`;
     }
   });
@@ -195,26 +201,64 @@ function files(tree: Tree): string[] {
 
 type Client = ReturnType<typeof client>;
 
+/** A response whose body has been read in full. */
+type Answer = { status: number; ok: boolean; body: Uint8Array };
+
+function parseJson(body: Uint8Array): unknown {
+  return JSON.parse(new TextDecoder().decode(body));
+}
+
 /** A 404: what `notFound` explained. */
 class NotFound extends AtlasError {}
 
-function client({ fetch, token, authenticated, rateLimitAdvice = 'set GITHUB_TOKEN' }: GitHubOptions) {
+/**
+ * Two more tries, after 0.25 s and 1 s: a connection reset or a busy server, which a large owner's
+ * hundreds of requests are likely to meet once, is usually gone by then (issue #30).
+ */
+const RETRY_DELAYS = [250, 1000];
+const RETRIED_STATUSES = new Set([502, 503, 504]);
+
+function client({ fetch, token, authenticated, rateLimitAdvice = 'set GITHUB_TOKEN', retryDelays = RETRY_DELAYS }: GitHubOptions) {
   const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   const answers = new Map<string, Promise<unknown>>(); // the root tree is asked for once per skill root
 
-  async function get(url: string, init?: { headers: Record<string, string> }): Promise<Response> {
-    try {
-      return await fetch(url, init);
-    } catch (error) {
-      throw new AtlasError(`Cannot reach GitHub: ${describe(error)}`);
+  /**
+   * GitHub's answer, its body read in full, tried again after a network error or a 502, 503 or
+   * 504. The body is read here too: the connection can drop after the headers, and Node then
+   * throws `terminated` while the body is read, which is as much a network error as a thrown fetch.
+   */
+  async function get(url: string, init?: { headers: Record<string, string> }): Promise<Answer> {
+    for (let attempt = 0; ; attempt++) {
+      const last = attempt === retryDelays.length;
+      try {
+        const response = await fetch(url, init);
+        if (last || !RETRIED_STATUSES.has(response.status)) {
+          return { status: response.status, ok: response.ok, body: new Uint8Array(await response.arrayBuffer()) };
+        }
+        await response.body?.cancel();
+      } catch (error) {
+        if (last) throw new Unreachable(`Cannot reach GitHub: ${describe(error)}`);
+      }
+      await new Promise((done) => setTimeout(done, retryDelays[attempt]));
     }
+  }
+
+  /** Any other status than the ones `request` and `raw` explain. */
+  function failed(status: number, url: string, text = ''): AtlasError {
+    const message = `GitHub answered ${status} for ${url}${text && `: ${text}`}`;
+    return status >= 500 ? new Unreachable(message) : new AtlasError(message);
   }
 
   async function request(url: string, notFound: string): Promise<unknown> {
     const response = await get(url, { headers });
-    if (response.ok) return response.json();
-    const body: unknown = await response.json().catch(() => undefined);
+    if (response.ok) return parseJson(response.body);
+    let body: unknown;
+    try {
+      body = parseJson(response.body);
+    } catch {
+      // an error page, not GitHub's JSON: only the status is known
+    }
     const message = (body as { message?: unknown } | undefined)?.message;
     const text = typeof message === 'string' ? message : '';
     if (response.status === 404) throw new NotFound(notFound);
@@ -222,7 +266,7 @@ function client({ fetch, token, authenticated, rateLimitAdvice = 'set GITHUB_TOK
       throw new AtlasError(`GitHub rate limit reached; ${token || authenticated ? 'try again in a minute' : rateLimitAdvice}`);
     }
     if (response.status === 401) throw new AtlasError('GitHub rejected the token in GITHUB_TOKEN');
-    throw new AtlasError(`GitHub answered ${response.status} for ${url}${text && `: ${text}`}`);
+    throw failed(response.status, url, text);
   }
 
   return {
@@ -235,8 +279,8 @@ function client({ fetch, token, authenticated, rateLimitAdvice = 'set GITHUB_TOK
     async raw(url: string): Promise<Uint8Array | undefined> {
       const response = await get(url);
       if (response.status === 404) return undefined;
-      if (!response.ok) throw new AtlasError(`GitHub answered ${response.status} for ${url}`);
-      return new Uint8Array(await response.arrayBuffer());
+      if (!response.ok) throw failed(response.status, url);
+      return response.body;
     },
   };
 }
@@ -245,7 +289,8 @@ function encodePath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
 }
 
-function describe(error: unknown): string {
+/** An error's message, with its cause's: `fetch failed` alone does not say what failed. */
+export function describe(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   return error.cause instanceof Error ? `${error.message} (${error.cause.message})` : error.message;
 }
