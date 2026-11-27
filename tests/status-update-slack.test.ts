@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { execFile } from 'node:child_process';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const HELPER = resolve(ROOT, '.agents/skills/status-update/slack.ts');
+const HELPER = resolve(ROOT, '.claude/skills/status-update/slack.ts');
 
 // Answers each Slack call from SLACK_STUB_RESPONSES (a JSON array, one body per call; the last one
 // repeats) and appends each request to SLACK_STUB_LOG.
@@ -86,6 +86,29 @@ test('last prints the end of the newest status update for the repository', async
   const url = new URL(requests[0].url);
   assert.equal(url.pathname, '/api/conversations.history');
   assert.equal(url.searchParams.get('channel'), 'C0CMJCT120L');
+});
+
+test('last prints the latest end of a window, not the end of the newest message', async () => {
+  // A default update up to Nov 27, then a one-off update for "last week" posted after it.
+  const { code, stdout } = await run([{ ok: true, has_more: false, messages: [
+    { ts: '1795779600.000001', bot_id: 'B1', text: `*Status update* for ${REPO}: 2026-11-16T00:00:00Z to 2026-11-23T00:00:00Z` },
+    { ts: '1795779500.000001', bot_id: 'B1', text: `*Status update* for ${REPO}: 2026-11-20T09:00:00Z to 2026-11-27T12:00:00Z` },
+    { ts: '1795779400.000001', bot_id: 'B1', text: `*Status update* for ${REPO}: 2026-11-13T09:00:00Z to 2026-11-20T09:00:00Z` },
+  ] }], 'last', '--repo', REPO);
+  assert.equal(code, 0);
+  assert.equal(stdout, '2026-11-27T12:00:00Z\n');
+});
+
+test('last reads every page of the history and keeps the latest end', async () => {
+  const { code, stdout, requests } = await run([
+    { ok: true, has_more: true, response_metadata: { next_cursor: 'page2' }, messages: [
+      { ts: '3.0', bot_id: 'B1', text: `*Status update* for ${REPO}: 2026-11-01T00:00:00Z to 2026-11-08T00:00:00Z` },
+    ] },
+    { ok: true, has_more: false, messages: [{ ts: '1.0', bot_id: 'B1', text: `*Status update* for ${REPO}: ${SINCE} to ${UNTIL}` }] },
+  ], 'last', '--repo', REPO);
+  assert.equal(code, 0);
+  assert.equal(stdout, `${UNTIL}\n`);
+  assert.equal(requests.length, 2);
 });
 
 test('last pages through the history until it finds a status update', async () => {

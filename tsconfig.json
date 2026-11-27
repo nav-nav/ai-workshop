@@ -12,6 +12,6 @@
     "allowJs": true,
     "skipLibCheck": true
   },
-  "include": ["src", "scripts", "tests", ".claude/skills", ".agents/skills"],
+  "include": ["src", "scripts", "tests", ".claude/skills"],
   "exclude": ["src/web.ts"]
 }
