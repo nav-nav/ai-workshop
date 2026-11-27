@@ -13,15 +13,14 @@ const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'applicatio
 export type WebServerOptions = {
   /** The static files; `web/` by default. */
   root?: string;
-  /** GITHUB_TOKEN: sent with the page's requests to the GitHub API. It never reaches the page. */
+  /** GITHUB_TOKEN: sent with the page's requests to GitHub. It never reaches the page. */
   token?: string;
   /** How the server reaches GitHub; the global fetch by default. */
   fetch?: Fetch;
 };
 
 /** Where the page may send the server: GitHub, and nothing else. */
-const API_HOST = 'api.github.com';
-const GITHUB_HOSTS = new Set([API_HOST, 'raw.githubusercontent.com']);
+const GITHUB_HOSTS = new Set(['api.github.com', 'raw.githubusercontent.com']);
 
 /**
  * Serves the files in `web/`, and nothing outside it, and the page's GitHub requests with the
@@ -54,8 +53,8 @@ export function createWebServer({ root = WEB, token, fetch: github = (url, init)
     }
     const headers: Record<string, string> = {};
     if (req.headers.accept) headers.Accept = req.headers.accept;
-    // As in the CLI: the token goes to the API, not to raw files.
-    if (token && upstream.host === API_HOST) headers.Authorization = `Bearer ${token}`;
+    // As in the CLI: to raw files too, or a private repository's are a 404 (issue #33).
+    if (token) headers.Authorization = `Bearer ${token}`;
     let answer: Response;
     try {
       answer = await github(upstream.href, { headers });
