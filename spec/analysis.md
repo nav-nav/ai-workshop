@@ -24,7 +24,13 @@ Skill: id = `repo:path`, name, description, commit
 `cluster` scans the same way `scan` does, then sends every skill's **name** and **description** to `claude -p`, which groups them by domain or purpose. The prompt asks for a JSON array of `{"cluster": "Group Name", "skills": ["name", …]}`; each skill appears in exactly one cluster.
 - An organization or user: skills from all repositories are clustered together
 - No skills → no clustering, just the count
-- Claude's response is parsed as JSON; a response that is not valid JSON → exit code 1
+- Each skill is sent under a *key* Claude answers with: its name; if another skill has the same name (the same skill in several repositories of an organization) `<repo>/<name>`; if that repeats too, its id `repo:path`
+- Claude's response is parsed as JSON; a response that is not valid JSON, even one that looks like an array → a clear message, exit code 1
+- The answer is checked against the scanned skills, so each skill is in exactly one cluster; each fix is a warning:
+  - A key that is not a scanned skill (invented or misspelled) → dropped
+  - A skill in more than one cluster → kept in the first
+  - Skills left out → listed under an `Other` cluster
+  - A cluster left empty → dropped
 ## Checked on
 Recorded GitHub answers, both with and without a token (`npm run record` records them again):
 - **JetBrains/MPS**: 43 skills, *copies* in `.claude/skills` and a plugin; its tree is too large → a warning

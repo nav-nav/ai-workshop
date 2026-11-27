@@ -47,4 +47,6 @@ Build & Release
   …
 ```
 - Skills from all repositories clustered together
+- A skill whose name another repository's skill shares is shown as `<repo>/<name>`, for example `Kotlin/a/deploy`
+- Warnings about Claude's answer: `warning: claude left out deploy, testing; listed under Other`
 - No skills → `<id> · 0 skills`, no clustering

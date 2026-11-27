@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clusterPrompt, parseClusters } from '../src/core/cluster.ts';
+import { clusterKeys, clusterPrompt, parseClusters } from '../src/core/cluster.ts';
+import { AtlasError } from '../src/core/errors.ts';
 import { run } from '../src/commands.ts';
 import { isGitHubUrl, openGitHubUrl } from '../src/core/github.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
@@ -54,6 +55,31 @@ test('parseClusters throws on non-array JSON', () => {
 
 test('parseClusters throws on a cluster without the right shape', () => {
   assert.throws(() => parseClusters('[{"name": "one"}]'), /must have a "cluster" string/);
+});
+
+test('parseClusters throws an AtlasError on bracketed but invalid JSON', () => {
+  const atlasError = (error: unknown) => error instanceof AtlasError && /Could not parse/.test(error.message);
+  assert.throws(() => parseClusters('[{"cluster": "A", "skills": ["x"],}]'), atlasError);
+  assert.throws(() => parseClusters('[{"cluster": "A", "skills": ["x"]}]\nSee [1] for details.'), atlasError);
+});
+
+test('parseClusters throws on skills that are not strings', () => {
+  assert.throws(() => parseClusters('[{"cluster": "A", "skills": [1]}]'), /must have a "cluster" string/);
+});
+
+// --- clusterKeys ---
+
+test('clusterKeys uses the name, or the repository and name when names repeat, or the id', () => {
+  assert.deepEqual(
+    clusterKeys([
+      { name: 'commits', description: '', repository: 'Org/a', id: 'Org/a:x/SKILL.md' },
+      { name: 'deploy', description: '', repository: 'Org/a', id: 'Org/a:y/SKILL.md' },
+      { name: 'deploy', description: '', repository: 'Org/b', id: 'Org/b:y/SKILL.md' },
+      { name: 'lint', description: '', repository: 'Org/b', id: 'Org/b:p/SKILL.md' },
+      { name: 'lint', description: '', repository: 'Org/b', id: 'Org/b:q/SKILL.md' },
+    ]),
+    ['commits', 'Org/a/deploy', 'Org/b/deploy', 'Org/b:p/SKILL.md', 'Org/b:q/SKILL.md'],
+  );
 });
 
 // --- the cluster command, with a mock ask ---
@@ -151,6 +177,79 @@ test('cluster with an unparseable response → exit code 1', async () => {
   assert.match(result.stderr, /Could not parse/);
 });
 
+test('cluster with bracketed but invalid JSON → a clean message and exit code 1', async () => {
+  const recording = repoRecording({
+    '.claude/skills/commits/SKILL.md': SKILL('commits', 'Write commit messages.'),
+  });
+  const mockAsk = async () => '[{"cluster": "A", "skills": ["commits"],}]';
+  const result = await atlas(['cluster', 'https://github.com/Test/repo'], { recording, ask: mockAsk });
+  assert.equal(result.code, 1);
+  assert.equal(result.stderr, 'Could not parse the clustering response as JSON');
+});
+
+test('cluster lists the skills Claude left out under Other, with a warning', async () => {
+  const recording = repoRecording({
+    '.claude/skills/commits/SKILL.md': SKILL('commits', 'Write commit messages.'),
+    '.claude/skills/deploy/SKILL.md': SKILL('deploy', 'Deploy the application.'),
+    '.claude/skills/testing/SKILL.md': SKILL('testing', 'Run and write tests.'),
+  });
+  const mockAsk = async () => JSON.stringify([{ cluster: 'Development', skills: ['commits'] }]);
+  const result = await atlas(['cluster', 'https://github.com/Test/repo'], { recording, ask: mockAsk });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(
+    result.stdout,
+    [
+      'Test/repo · 3 skills · 2 clusters',
+      '',
+      'Development',
+      '  commits — Write commit messages.',
+      '',
+      'Other',
+      '  deploy — Deploy the application.',
+      '  testing — Run and write tests.',
+    ].join('\n'),
+  );
+  assert.equal(result.stderr, 'warning: claude left out deploy, testing; listed under Other');
+});
+
+test('cluster drops skills Claude invented or misspelled, with a warning', async () => {
+  const recording = repoRecording({
+    '.claude/skills/commits/SKILL.md': SKILL('commits', 'Write commit messages.'),
+  });
+  const mockAsk = async () => JSON.stringify([
+    { cluster: 'Development', skills: ['commits', 'comits'] },
+    { cluster: 'Ghosts', skills: ['invented'] },
+  ]);
+  const result = await atlas(['cluster', 'https://github.com/Test/repo'], { recording, ask: mockAsk });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, ['Test/repo · 1 skill · 1 cluster', '', 'Development', '  commits — Write commit messages.'].join('\n'));
+  assert.equal(
+    result.stderr,
+    [
+      'warning: claude returned a skill that was not scanned, ignored: comits',
+      'warning: claude returned a skill that was not scanned, ignored: invented',
+    ].join('\n'),
+  );
+});
+
+test('cluster keeps a skill Claude put in two clusters only in the first, with a warning', async () => {
+  const recording = repoRecording({
+    '.claude/skills/commits/SKILL.md': SKILL('commits', 'Write commit messages.'),
+    '.claude/skills/deploy/SKILL.md': SKILL('deploy', 'Deploy the application.'),
+  });
+  const mockAsk = async () => JSON.stringify([
+    { cluster: 'Development', skills: ['commits', 'deploy'] },
+    { cluster: 'Operations', skills: ['deploy'] },
+  ]);
+  const result = await atlas(['cluster', 'https://github.com/Test/repo'], { recording, ask: mockAsk });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(
+    result.stdout,
+    ['Test/repo · 2 skills · 1 cluster', '', 'Development', '  commits — Write commit messages.', '  deploy — Deploy the application.'].join('\n'),
+  );
+  assert.equal(result.stderr, 'warning: claude put deploy in more than one cluster; kept in the first');
+});
+
 test('cluster on a local directory works the same way', async () => {
   const mockAsk = async () => JSON.stringify([
     { cluster: 'All', skills: ['code-style', 'commits', 'release-checklist'] },
@@ -235,6 +334,38 @@ test('cluster for an organization clusters skills across all repositories', asyn
       '  b-skill — From beta.',
     ].join('\n'),
   );
+});
+
+test('cluster for an organization tells apart skills with the same name in different repositories', async () => {
+  const recording = ownerRecording('Org', [
+    { id: 'Org/a', skills: { '.claude/skills/deploy/SKILL.md': SKILL('deploy', 'Deploy service A.') } },
+    { id: 'Org/b', skills: { '.claude/skills/deploy/SKILL.md': SKILL('deploy', 'Deploy service B.') } },
+  ]);
+  let receivedPrompt = '';
+  const mockAsk = async (prompt: string) => {
+    receivedPrompt = prompt;
+    return JSON.stringify([
+      { cluster: 'Release', skills: ['Org/a/deploy'] },
+      { cluster: 'Operations', skills: ['Org/b/deploy'] },
+    ]);
+  };
+  const result = await atlas(['cluster', 'https://github.com/Org'], { recording, ask: mockAsk });
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(receivedPrompt, /- Org\/a\/deploy — Deploy service A\./);
+  assert.match(receivedPrompt, /- Org\/b\/deploy — Deploy service B\./);
+  assert.equal(
+    result.stdout,
+    [
+      'Org · 2 skills · 2 clusters',
+      '',
+      'Release',
+      '  Org/a/deploy — Deploy service A.',
+      '',
+      'Operations',
+      '  Org/b/deploy — Deploy service B.',
+    ].join('\n'),
+  );
+  assert.equal(result.stderr, '');
 });
 
 test('cluster for an organization with zero skills', async () => {
