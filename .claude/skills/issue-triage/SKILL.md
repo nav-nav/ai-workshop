@@ -94,12 +94,19 @@ Only for a reproduced issue. Post to channel `C0CMJCT120L` with `SLACK_BOT_TOKEN
 of its own:
 
 ```bash
-node .claude/skills/issue-triage/slack.ts ask --text "Issue #<number> reproduces: <title>
+node .claude/skills/issue-triage/slack.ts ask <<'EOF'
+Issue #<number> reproduces: <title>
 <issue URL>
 Priority: <high|medium|low>. <one-line summary of the behaviour and the code involved>
 Recording: <link>
-Should it be fixed? Reply in this thread."
+Should it be fixed? Reply in this thread.
+EOF
 ```
+
+Pass the message on stdin through a quoted heredoc (`<<'EOF'`, quotes included), never in a
+double-quoted `--text "…"`: the title and the replies are written by other people, and inside
+double quotes bash still runs `` `…` `` and `$(…)` and expands `$VAR`. If the message has a line
+that is exactly `EOF`, pick another delimiter.
 
 It prints the thread timestamp `<ts>`. Write it down (it is in the output; keep it in your notes
 and in the report): every later command needs it. Run `ask` only once per issue; if you already
@@ -127,15 +134,20 @@ node .claude/skills/issue-triage/slack.ts wait --ts <ts> --timeout 9
   the reply says so, and stop.
 - **Anything else** (a question, "later"): answer in the thread if you can, then wait again, as
   above (in the background or in rounds), for a reply newer than the latest one you have read, so
-  it is not returned again:
-
-  ```bash
-  node .claude/skills/issue-triage/slack.ts reply --ts <ts> --text "<answer>"
-  node .claude/skills/issue-triage/slack.ts wait --ts <ts> --after <latest reply ts> --timeout <minutes>
-  ```
+  it is not returned again (commands below).
 - **No reply** (exit 2 once 60 minutes have passed): do not label the issue. Tell the user the
   question is still open, with the thread timestamp `<ts>` and the latest reply ts you read, so the
   wait can be resumed later with `wait --ts <ts> [--after <latest reply ts>]`.
+
+To answer and wait again (the answer goes through a quoted heredoc, like the question; the closing
+`EOF` must start its line):
+
+```bash
+node .claude/skills/issue-triage/slack.ts reply --ts <ts> <<'EOF'
+<answer>
+EOF
+node .claude/skills/issue-triage/slack.ts wait --ts <ts> --after <latest reply ts> --timeout <minutes>
+```
 
 If `SLACK_BOT_TOKEN` is missing or Slack returns an error, stop and report it; do not label the
 issue without the approval.

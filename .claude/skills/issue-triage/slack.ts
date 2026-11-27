@@ -1,9 +1,11 @@
 // Asks in Slack whether a reproduced issue should be fixed, and waits for the answer in the thread.
 //
-//   node .claude/skills/issue-triage/slack.ts ask --text <message>
+//   node .claude/skills/issue-triage/slack.ts ask [--text <message>]
 //     Posts the message to the channel and prints its thread timestamp (ts).
-//   node .claude/skills/issue-triage/slack.ts reply --ts <thread ts> --text <message>
+//   node .claude/skills/issue-triage/slack.ts reply --ts <thread ts> [--text <message>]
 //     Posts the message as a reply in the thread and prints its ts.
+//   Without --text, ask and reply read the message from stdin, so that text from an issue or a
+//   reply can be passed through a quoted heredoc (<<'EOF') and never reaches the shell.
 //   node .claude/skills/issue-triage/slack.ts wait --ts <thread ts> [--after <ts>] [--timeout <minutes>] [--interval <seconds>]
 //     Polls the thread until a human replies after --after (default: after the question), then
 //     prints those replies, one per line as "<ts> <user>: <text>", and exits 0.
@@ -14,7 +16,8 @@
 import { parseArgs } from 'node:util';
 
 const DEFAULT_CHANNEL = 'C0CMJCT120L';
-const USAGE = 'Usage: slack.ts ask --text <message> | reply --ts <ts> --text <message>'
+const USAGE = 'Usage: slack.ts ask [--text <message>] | reply --ts <ts> [--text <message>]'
+  + ' (without --text the message is read from stdin)'
   + ' | wait --ts <ts> [--after <ts>] [--timeout <minutes>] [--interval <seconds>]';
 
 const { positionals, values } = parseArgs({
@@ -68,15 +71,28 @@ function minutes(name: string, value: string): number {
   return n;
 }
 
+// The message from --text, or else from stdin (one trailing newline, as a heredoc adds, removed).
+async function message(command: string): Promise<string> {
+  let text = values.text;
+  if (text === undefined) {
+    if (process.stdin.isTTY) fail(`${command} needs --text or the message on stdin`);
+    const chunks: Buffer[] = [];
+    for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+    text = Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
+  }
+  if (!text.trim()) fail(`${command} needs a non-empty message (--text or stdin)`);
+  return text;
+}
+
 const command = positionals[0];
 if (command === 'ask') {
-  if (!values.text) fail('ask needs --text');
-  const body = await slack('chat.postMessage', { channel: values.channel!, text: values.text }, true);
+  const text = await message('ask');
+  const body = await slack('chat.postMessage', { channel: values.channel!, text }, true);
   console.log(body.ts);
 } else if (command === 'reply') {
   if (!values.ts) fail('reply needs --ts');
-  if (!values.text) fail('reply needs --text');
-  const body = await slack('chat.postMessage', { channel: values.channel!, thread_ts: values.ts, text: values.text }, true);
+  const text = await message('reply');
+  const body = await slack('chat.postMessage', { channel: values.channel!, thread_ts: values.ts, text }, true);
   console.log(body.ts);
 } else if (command === 'wait') {
   if (!values.ts) fail('wait needs --ts');

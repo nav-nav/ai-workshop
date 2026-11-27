@@ -41,20 +41,32 @@ after(async () => {
 
 let runs = 0;
 
-async function run(responses: unknown[], ...args: string[]):
-  Promise<{ code: number; stdout: string; stderr: string; requests: { url: string; method: string; body: string | null }[] }> {
+type Run = { code: number; stdout: string; stderr: string; requests: { url: string; method: string; body: string | null }[] };
+
+async function run(responses: unknown[], ...args: string[]): Promise<Run> {
+  return runWith({ responses }, process.execPath, ['--import', pathToFileURL(stub).href, HELPER, ...args]);
+}
+
+// Runs the helper with the message on stdin.
+async function runWithInput(input: string, responses: unknown[], ...args: string[]): Promise<Run> {
+  return runWith({ responses, input }, process.execPath, ['--import', pathToFileURL(stub).href, HELPER, ...args]);
+}
+
+async function runWith({ responses, input = '', env = {} }: { responses: unknown[]; input?: string; env?: Record<string, string> },
+  file: string, args: string[]): Promise<Run> {
   const id = runs++;
   const responsesFile = join(dir, `responses-${id}.json`);
   const log = join(dir, `log-${id}.jsonl`);
   await writeFile(responsesFile, JSON.stringify(responses));
   await writeFile(log, '');
   const result = await new Promise<{ code: number; stdout: string; stderr: string }>((done) => {
-    execFile(process.execPath, ['--import', pathToFileURL(stub).href, HELPER, ...args], {
+    const child = execFile(file, args, {
       timeout: 30_000,
-      env: { ...process.env, SLACK_BOT_TOKEN: 'xoxb-test', SLACK_STUB_RESPONSES: responsesFile, SLACK_STUB_LOG: log },
+      env: { ...process.env, ...env, SLACK_BOT_TOKEN: 'xoxb-test', SLACK_STUB_RESPONSES: responsesFile, SLACK_STUB_LOG: log },
     }, (error, stdout, stderr) => {
       done({ code: error && 'code' in error ? (error.code as number) : 0, stdout, stderr });
     });
+    child.stdin!.end(input);
   });
   const requests = (await readFile(log, 'utf8')).split('\n').filter(Boolean).map((line) => JSON.parse(line));
   return { ...result, requests };
@@ -80,6 +92,51 @@ test('reply posts in the thread and prints the reply ts', async () => {
   assert.equal(code, 0);
   assert.equal(stdout.trim(), '1764237600.000200');
   assert.deepEqual(JSON.parse(requests[0].body!), { channel: 'C0CMJCT120L', thread_ts: QUESTION.ts, text: 'Version 0.1.0' });
+});
+
+// Text written by other people (issue titles, Slack replies), with shell syntax in it.
+const HOSTILE = 'Issue #7 reproduces: `npm run serve` hangs on "$(echo pwned)" and $HOME \\ \'quoted\'';
+
+test('ask reads the message from stdin when --text is not given, unchanged', async () => {
+  const text = `${HOSTILE}\nhttps://github.com/o/r/issues/7\nShould it be fixed? Reply in this thread.`;
+  const { code, stdout, requests } = await runWithInput(`${text}\n`, [{ ok: true, ts: QUESTION.ts }], 'ask');
+  assert.equal(code, 0);
+  assert.equal(stdout.trim(), QUESTION.ts);
+  assert.deepEqual(JSON.parse(requests[0].body!), { channel: 'C0CMJCT120L', text });
+});
+
+test('reply reads the message from stdin when --text is not given, unchanged', async () => {
+  const { code, requests } = await runWithInput(`${HOSTILE}\n`, [{ ok: true, ts: '1764237600.000200' }],
+    'reply', '--ts', QUESTION.ts);
+  assert.equal(code, 0);
+  assert.deepEqual(JSON.parse(requests[0].body!), { channel: 'C0CMJCT120L', thread_ts: QUESTION.ts, text: HOSTILE });
+});
+
+test('ask and reply refuse an empty message without calling Slack', async () => {
+  for (const args of [['ask'], ['reply', '--ts', QUESTION.ts]]) {
+    const { code, stderr, requests } = await runWithInput('\n', [{ ok: true, ts: QUESTION.ts }], ...args);
+    assert.equal(code, 1);
+    assert.match(stderr, /needs a non-empty message/);
+    assert.equal(requests.length, 0);
+  }
+});
+
+test('the quoted heredoc in SKILL.md posts a title with backticks and $(...) unchanged and runs none of it', async () => {
+  const marker = join(dir, 'ran');
+  const title = `\`touch ${marker}\` and $(touch ${marker}) hang on "$SLACK_BOT_TOKEN"`;
+  const text = `Issue #7 reproduces: ${title}\nShould it be fixed? Reply in this thread.`;
+  const skill = await readFile(resolve(ROOT, '.claude/skills/issue-triage/SKILL.md'), 'utf8');
+  assert.match(skill, /slack\.ts ask <<'EOF'\n/);
+  assert.match(skill, /slack\.ts reply --ts <ts> <<'EOF'\n<answer>\nEOF\n/);
+  assert.doesNotMatch(skill, /slack\.ts (ask|reply)[^\n]*--text "/);
+  for (const command of ['ask', `reply --ts ${QUESTION.ts}`]) {
+    const script = `"$NODE" --import "$STUB" "$HELPER" ${command} <<'EOF'\n${text}\nEOF\n`;
+    const { code, requests } = await runWith({ responses: [{ ok: true, ts: QUESTION.ts }],
+      env: { NODE: process.execPath, STUB: pathToFileURL(stub).href, HELPER } }, 'bash', ['-c', script]);
+    assert.equal(code, 0);
+    assert.equal(JSON.parse(requests[0].body!).text, text);
+  }
+  await assert.rejects(readFile(marker), { code: 'ENOENT' });
 });
 
 test('wait prints the human replies with their ts and ignores the question and bot replies', async () => {
