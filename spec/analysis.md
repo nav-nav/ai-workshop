@@ -20,6 +20,11 @@ Skill: id = `repo:path`, name, description, commit
 - Code search returns at most *1000 results*; more → a warning that some skills may be missing
 - A repository code search finds but GitHub no longer has → a warning, the others are scanned
 - Unknown owner → a clear message, exit code 1
+## Clustering
+`cluster` scans the same way `scan` does, then sends every skill's **name** and **description** to `claude -p`, which groups them by domain or purpose. The prompt asks for a JSON array of `{"cluster": "Group Name", "skills": ["name", …]}`; each skill appears in exactly one cluster.
+- An organization or user: skills from all repositories are clustered together
+- No skills → no clustering, just the count
+- Claude's response is parsed as JSON; a response that is not valid JSON → exit code 1
 ## Checked on
 Recorded GitHub answers, both with and without a token (`npm run record` records them again):
 - **JetBrains/MPS**: 43 skills, *copies* in `.claude/skills` and a plugin; its tree is too large → a warning
