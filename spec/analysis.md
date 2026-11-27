@@ -12,7 +12,7 @@ Skill: id = `repo:path`, name, description, commit
 - The link pins the *scanned commit*
 - Malformed front matter → a *warning*, the scan goes on
 - Unreachable repository → a clear message, exit code 1
-- GitHub not answering (a network error such as a connection reset) or answering 502, 503 or 504 → the request is *tried again*, twice, after 0.25 s and 1 s; still failing → as unreachable. Other statuses, 500 included, are not tried again; any 5xx is unreachable as well
+- GitHub not answering (a network error such as a connection reset, including one while the body is read after the headers arrived) or answering 502, 503 or 504 → the request is *tried again*, twice, after 0.25 s and 1 s; still failing → as unreachable. Other statuses, 500 included, are not tried again; any 5xx is unreachable as well
 ## Organization or user
 `https://github.com/<owner>`, with or without the scheme or a trailing slash: every repository of the owner that has a `SKILL.md`, each scanned as a repository is.
 - Needs **`GITHUB_TOKEN`**: one *code search* across the owner (`org:` or `user:`) finds every `SKILL.md`. Without a token there is no code search, and listing hundreds of trees is far beyond the anonymous rate limit, so the scan is *refused before any request*, with a clear message, exit code 1

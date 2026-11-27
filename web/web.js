@@ -6554,6 +6554,9 @@ async function directory(github, id, sha, path) {
 function files(tree) {
   return tree.tree.filter((item) => item.type === "blob" && item.mode !== "120000").map((item) => item.path);
 }
+function parseJson(body) {
+  return JSON.parse(new TextDecoder().decode(body));
+}
 var NotFound = class extends AtlasError {
 };
 var RETRY_DELAYS = [250, 1e3];
@@ -6567,7 +6570,9 @@ function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = "set GI
       const last = attempt === retryDelays.length;
       try {
         const response = await fetch2(url, init);
-        if (last || !RETRIED_STATUSES.has(response.status)) return response;
+        if (last || !RETRIED_STATUSES.has(response.status)) {
+          return { status: response.status, ok: response.ok, body: new Uint8Array(await response.arrayBuffer()) };
+        }
         await response.body?.cancel();
       } catch (error) {
         if (last) throw new Unreachable(`Cannot reach GitHub: ${describe(error)}`);
@@ -6581,8 +6586,12 @@ function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = "set GI
   }
   async function request(url, notFound) {
     const response = await get(url, { headers });
-    if (response.ok) return response.json();
-    const body = await response.json().catch(() => void 0);
+    if (response.ok) return parseJson(response.body);
+    let body;
+    try {
+      body = parseJson(response.body);
+    } catch {
+    }
     const message = body?.message;
     const text = typeof message === "string" ? message : "";
     if (response.status === 404) throw new NotFound(notFound);
@@ -6603,7 +6612,7 @@ function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = "set GI
       const response = await get(url);
       if (response.status === 404) return void 0;
       if (!response.ok) throw failed(response.status, url);
-      return new Uint8Array(await response.arrayBuffer());
+      return response.body;
     }
   };
 }

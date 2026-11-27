@@ -57,12 +57,15 @@ export function createWebServer({ root = WEB, token, fetch: github = (url, init)
     // As in the CLI: the token goes to the API, not to raw files.
     if (token && upstream.host === API_HOST) headers.Authorization = `Bearer ${token}`;
     let answer: Response;
+    let body: Uint8Array;
     try {
       answer = await github(upstream.href, { headers });
+      // The body too: the connection can drop after the headers (Node throws `terminated`).
+      body = new Uint8Array(await answer.arrayBuffer());
     } catch (error) {
       return send(res, 502, 'application/json', JSON.stringify({ message: `Cannot reach GitHub: ${describe(error)}` }));
     }
-    send(res, answer.status, answer.headers.get('content-type') ?? 'application/octet-stream', new Uint8Array(await answer.arrayBuffer()));
+    send(res, answer.status, answer.headers.get('content-type') ?? 'application/octet-stream', body);
   }
 }
 

@@ -201,6 +201,13 @@ function files(tree: Tree): string[] {
 
 type Client = ReturnType<typeof client>;
 
+/** A response whose body has been read in full. */
+type Answer = { status: number; ok: boolean; body: Uint8Array };
+
+function parseJson(body: Uint8Array): unknown {
+  return JSON.parse(new TextDecoder().decode(body));
+}
+
 /** A 404: what `notFound` explained. */
 class NotFound extends AtlasError {}
 
@@ -216,13 +223,19 @@ function client({ fetch, token, authenticated, rateLimitAdvice = 'set GITHUB_TOK
   if (token) headers.Authorization = `Bearer ${token}`;
   const answers = new Map<string, Promise<unknown>>(); // the root tree is asked for once per skill root
 
-  /** GitHub's answer, tried again after a network error or a 502, 503 or 504. */
-  async function get(url: string, init?: { headers: Record<string, string> }): Promise<Response> {
+  /**
+   * GitHub's answer, its body read in full, tried again after a network error or a 502, 503 or
+   * 504. The body is read here too: the connection can drop after the headers, and Node then
+   * throws `terminated` while the body is read, which is as much a network error as a thrown fetch.
+   */
+  async function get(url: string, init?: { headers: Record<string, string> }): Promise<Answer> {
     for (let attempt = 0; ; attempt++) {
       const last = attempt === retryDelays.length;
       try {
         const response = await fetch(url, init);
-        if (last || !RETRIED_STATUSES.has(response.status)) return response;
+        if (last || !RETRIED_STATUSES.has(response.status)) {
+          return { status: response.status, ok: response.ok, body: new Uint8Array(await response.arrayBuffer()) };
+        }
         await response.body?.cancel();
       } catch (error) {
         if (last) throw new Unreachable(`Cannot reach GitHub: ${describe(error)}`);
@@ -239,8 +252,13 @@ function client({ fetch, token, authenticated, rateLimitAdvice = 'set GITHUB_TOK
 
   async function request(url: string, notFound: string): Promise<unknown> {
     const response = await get(url, { headers });
-    if (response.ok) return response.json();
-    const body: unknown = await response.json().catch(() => undefined);
+    if (response.ok) return parseJson(response.body);
+    let body: unknown;
+    try {
+      body = parseJson(response.body);
+    } catch {
+      // an error page, not GitHub's JSON: only the status is known
+    }
     const message = (body as { message?: unknown } | undefined)?.message;
     const text = typeof message === 'string' ? message : '';
     if (response.status === 404) throw new NotFound(notFound);
@@ -262,7 +280,7 @@ function client({ fetch, token, authenticated, rateLimitAdvice = 'set GITHUB_TOK
       const response = await get(url);
       if (response.status === 404) return undefined;
       if (!response.ok) throw failed(response.status, url);
-      return new Uint8Array(await response.arrayBuffer());
+      return response.body;
     },
   };
 }

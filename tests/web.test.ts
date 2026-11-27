@@ -959,3 +959,20 @@ test('serve (issue #30): a fetch that throws → 502 with the cause, which `fetc
   const answer = await rawGet(port, `/api/github?url=${encodeURIComponent('https://api.github.com/repos/Kotlin/kotlinx-rpc')}`, { 'X-Skill-Atlas': '1' });
   assert.deepEqual(answer, { status: 502, body: JSON.stringify({ message: 'Cannot reach GitHub: fetch failed (read ECONNRESET)' }) });
 });
+
+test('serve (issue #30): the connection drops while the body is read → 502 with the cause, not 404', async (t) => {
+  const fetch: Fetch = () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('---\nname: '));
+        controller.error(new TypeError('terminated', { cause: new Error('other side closed') }));
+      },
+    });
+    return Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'text/plain' } }));
+  };
+  const { server, port } = await startServer({ token: 'secret-token', fetch });
+  t.after(() => server.close());
+  const url = 'https://raw.githubusercontent.com/Kotlin/kotlinx-rpc/0000000000000000000000000000000000000000/SKILL.md';
+  const answer = await rawGet(port, `/api/github?url=${encodeURIComponent(url)}`, { 'X-Skill-Atlas': '1' });
+  assert.deepEqual(answer, { status: 502, body: JSON.stringify({ message: 'Cannot reach GitHub: terminated (other side closed)' }) });
+});
