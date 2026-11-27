@@ -6787,10 +6787,12 @@ var filter = document.getElementById("filter");
 var status = document.getElementById("status");
 var results = document.getElementById("results");
 var detailPanel = document.getElementById("detail-panel");
+var scans = 0;
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   const url = input.value.trim();
   if (!url) return;
+  const scanned = ++scans;
   status.textContent = "Scanning\u2026";
   status.className = "status loading";
   results.innerHTML = "";
@@ -6800,10 +6802,12 @@ form.addEventListener("submit", async (e) => {
   filter.hidden = true;
   try {
     const result = await backend.scan(url);
+    if (scanned !== scans) return;
     status.textContent = "";
     status.className = "status";
     render(result);
   } catch (error) {
+    if (scanned !== scans) return;
     status.textContent = error instanceof Error ? error.message : String(error);
     status.className = "status error";
   }
