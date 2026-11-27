@@ -16,7 +16,7 @@
     "record": "node tests/record.ts",
     "results": "UPDATE_RESULTS=1 node --test tests/results.test.ts",
     "build:web": "esbuild src/web.ts --bundle --outfile=web/web.js --format=esm --target=es2022 --platform=browser",
-    "serve": "npm run build:web && node --env-file-if-exists=.env src/serve.ts"
+    "serve": "npm run build:web && node src/serve.ts"
   },
   "dependencies": {
     "yaml": "^2.9.1"

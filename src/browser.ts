@@ -21,8 +21,8 @@ export const SERVER = {
   header: 'X-Skill-Atlas',
 } as const;
 
-/** The page cannot read environment variables; the server that serves it can. */
-const RATE_LIMIT_ADVICE = 'start npm run serve with GITHUB_TOKEN set';
+/** The page cannot read environment variables; the server that serves it can, from `.env` too. */
+const RATE_LIMIT_ADVICE = 'set GITHUB_TOKEN in .env at the project root, then restart npm run serve';
 
 export type WebSkill = {
   name: string;
