@@ -1,6 +1,6 @@
 ---
 name: issue-triage
-description: "Triage a GitHub issue in Skill Atlas: read it, find the code, calibrate priority against other open issues, record the behaviour, ask in Slack whether to fix it, and label it \"Ready to fix\". Use when asked to triage an issue."
+description: "Triage a GitHub issue in Skill Atlas: read it, find the code, calibrate priority against other open issues, record the behaviour and label it \"Can reproduce\", ask in Slack whether to fix it, and label it \"Ready to fix\". Use when asked to triage an issue."
 user-invocable: true
 ---
 
@@ -56,7 +56,8 @@ Offline, only the repositories in [tests/recordings/](../../../tests/recordings/
 anything else needs `--live` and `GITHUB_TOKEN`.
 
 If the issue **does not reproduce**, comment on the issue with what you ran and saw (and the video),
-ask the reporter for more detail, and stop: no Slack question, no label.
+ask the reporter for more detail, and stop: no `Can reproduce` label, no Slack question, no
+`Ready to fix` label.
 
 ## 5. Attach the recording to the issue
 
@@ -78,6 +79,14 @@ and the priority with its reason.
 ```bash
 gh issue comment <number> --body-file <file>
 ```
+
+Once the comment with the recording of the reproduced behaviour is on the issue, label it:
+
+```bash
+gh issue edit <number> --add-label "Can reproduce"
+```
+
+Only a reproduced issue gets this label, and only after the recording is attached.
 
 ## 6. Ask in Slack whether to fix it
 
@@ -111,4 +120,4 @@ gh issue edit <number> --add-label "Ready to fix"
 ```
 
 Comment on the issue that the fix was approved in Slack (by whom). Report to the user: the priority,
-the recording link, the Slack decision, and the label.
+the recording link, the Slack decision, and the labels.
