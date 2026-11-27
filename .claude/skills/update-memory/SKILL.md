@@ -47,5 +47,6 @@ Keep it short: a few bullets, not a report.
 
 ## 3. Report
 
-Give the path of the new note and its bullets. Commit it only if the user asks, or together with the
-task's own change. It lives in its own commit, separate from functional changes.
+Give the path of the new note and its bullets. Commit it only if the user asks, or when the task's
+change is committed: then as a separate commit after it, on the same branch. Never put the note in
+the same commit as a functional change.
