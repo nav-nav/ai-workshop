@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { createContext, Script } from 'node:vm';
 import { createBrowserBackend, type WebOwnerResult, type WebScanResult } from '../src/browser.ts';
-import { browserCommand, createWebServer } from '../src/serve.ts';
+import { browserCommand, createWebServer, loadEnvFile } from '../src/serve.ts';
 import type { Fetch } from '../src/core/github.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
 import { atlas, recorded, EXAMPLE_COMMIT } from './helpers.ts';
@@ -634,7 +634,7 @@ test('page: detail panel is cleared on new scan', async () => {
 // --- GITHUB_TOKEN: the server's token, used for the page's GitHub requests (issue #10) ---
 
 /** What the page says when GitHub's rate limit is reached and the server has no token. */
-const WEB_RATE_LIMIT = 'GitHub rate limit reached; start npm run serve with GITHUB_TOKEN set';
+const WEB_RATE_LIMIT = 'GitHub rate limit reached; set GITHUB_TOKEN in .env at the project root, then restart npm run serve';
 
 /** JetBrains/example as GitHub answers it with a token: through code search, not the tree. */
 const EXAMPLE_SEARCH: Recording = {
@@ -798,9 +798,44 @@ test('serve (issue #22): the "Web UI" run configuration\'s script reads GITHUB_T
   const fromFile = await serveScriptToken(t, dir, {});
   assert.deepEqual(fromFile.config, { token: true });
   assert.match(fromFile.line, /\(GitHub with GITHUB_TOKEN\)$/);
-  // The environment (the run configuration's, the IDE's, the shell's) wins over .env: an empty one
-  // there leaves the server without a token, though .env has one.
-  assert.deepEqual((await serveScriptToken(t, dir, { GITHUB_TOKEN: '' })).config, { token: false });
+});
+
+test('serve (issue #28): an empty GITHUB_TOKEN in the environment does not hide the one in .env', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'skill-atlas-env-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, '.env'), 'GITHUB_TOKEN=token-from-env-file\n');
+  // `export GITHUB_TOKEN=` in a shell profile, the IDE's environment or an empty run configuration entry.
+  const fromFile = await serveScriptToken(t, dir, { GITHUB_TOKEN: '' });
+  assert.deepEqual(fromFile.config, { token: true });
+  assert.match(fromFile.line, /\(GitHub with GITHUB_TOKEN\)$/);
+});
+
+test('serve (issue #28): a .env saved with a UTF-8 BOM is read', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'skill-atlas-env-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, '.env'), '\uFEFFGITHUB_TOKEN=token-from-env-file\n');
+  assert.deepEqual((await serveScriptToken(t, dir, {})).config, { token: true });
+});
+
+test('serve (issue #28): without a token, the server says at startup where to set it', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'skill-atlas-env-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { line } = await serveScriptToken(t, dir, {});
+  assert.match(line, /^Skill Atlas → http:\/\/localhost:\d+ \(no GITHUB_TOKEN: set it in \.env at the project root to scan organizations and users\)$/);
+});
+
+test('loadEnvFile (issue #28): fills unset and empty variables, keeps the environment\'s non-empty ones', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'skill-atlas-env-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, '.env');
+  await writeFile(file, '\uFEFFGITHUB_TOKEN=from-file\nPORT=4000\nHOST="0.0.0.0"\n# a comment\n');
+  const env: Record<string, string | undefined> = { GITHUB_TOKEN: '', PORT: '3000' };
+  await loadEnvFile(file, env);
+  assert.deepEqual(env, { GITHUB_TOKEN: 'from-file', PORT: '3000', HOST: '0.0.0.0' });
+
+  const unchanged: Record<string, string | undefined> = { GITHUB_TOKEN: 'from-environment' };
+  await loadEnvFile(join(dir, 'missing.env'), unchanged);
+  assert.deepEqual(unchanged, { GITHUB_TOKEN: 'from-environment' }, 'no .env → nothing changes, no error');
 });
 
 test('serve (issue #22): without .env the script still starts, with the environment\'s GITHUB_TOKEN or none', async (t) => {
@@ -913,7 +948,7 @@ test('page: an organization without the server\'s GITHUB_TOKEN → says where to
   t.after(() => server.close());
   const page = await openPage(servedFrom(port));
   await page.scan('https://github.com/JetBrains');
-  assert.equal(page.status.textContent, 'Scanning every repository of https://github.com/JetBrains needs GitHub code search, which needs a token; start npm run serve with GITHUB_TOKEN set');
+  assert.equal(page.status.textContent, 'Scanning every repository of https://github.com/JetBrains needs GitHub code search, which needs a token; set GITHUB_TOKEN in .env at the project root, then restart npm run serve');
   assert.equal(page.status.className, 'status error');
   assert.deepEqual(upstream.requests, []);
 });

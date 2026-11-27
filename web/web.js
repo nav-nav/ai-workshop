@@ -6599,7 +6599,7 @@ var SERVER = {
   /** Required on `github`, so that another site cannot make the request from a browser. */
   header: "X-Skill-Atlas"
 };
-var RATE_LIMIT_ADVICE = "start npm run serve with GITHUB_TOKEN set";
+var RATE_LIMIT_ADVICE = "set GITHUB_TOKEN in .env at the project root, then restart npm run serve";
 function createBrowserBackend(options = {}) {
   const live = options.fetch ?? ((url, init) => fetch(url, init));
   const open = async (input2) => openGitHubUrl(input2, await connect(live));

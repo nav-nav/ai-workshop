@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import { resolve, sep, extname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseEnv } from 'node:util';
 import { spawn } from 'node:child_process';
 import { SERVER } from './browser.ts';
 import type { Fetch } from './core/github.ts';
@@ -78,6 +79,25 @@ function isLocalHost(host: string | undefined): boolean {
   return hostname === 'localhost' || isIP(hostname.replace(/^\[|\]$/g, '')) !== 0;
 }
 
+/**
+ * Sets each variable of the `.env` file that is unset *or empty* in `env`; a non-empty one wins.
+ * Not Node's `--env-file`: it keeps an empty variable, so an `export GITHUB_TOKEN=` in a shell
+ * profile, or an empty entry in the IDE's environment, would hide the file's token (issue #28).
+ * A UTF-8 BOM (Windows editors) is ignored, and a missing file changes nothing.
+ */
+export async function loadEnvFile(file: string, env: Record<string, string | undefined> = process.env): Promise<void> {
+  let text: string;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  for (const [name, value] of Object.entries(parseEnv(text.replace(/^\uFEFF/, '')))) {
+    if (!env[name]) env[name] = value;
+  }
+}
+
 /** The command that opens a URL in the default browser on this platform. */
 export function browserCommand(url: string, platform = process.platform): [string, string[]] {
   if (platform === 'darwin') return ['open', [url]];
@@ -91,6 +111,8 @@ const { main } = import.meta as { main?: boolean };
 const isMain = main ?? (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href);
 
 if (isMain) {
+  // npm runs `npm run serve` from the project root, so this is the project's `.env`.
+  await loadEnvFile('.env');
   const port = Number(process.env.PORT ?? 3000);
   const host = process.env.HOST || '127.0.0.1';
   const token = process.env.GITHUB_TOKEN || undefined;
@@ -98,7 +120,7 @@ if (isMain) {
   server.listen(port, host, () => {
     const address = server.address();
     const url = `http://localhost:${typeof address === 'object' && address ? address.port : port}`;
-    console.log(`Skill Atlas → ${url}${token ? ' (GitHub with GITHUB_TOKEN)' : ''}`);
+    console.log(`Skill Atlas → ${url} ${token ? '(GitHub with GITHUB_TOKEN)' : '(no GITHUB_TOKEN: set it in .env at the project root to scan organizations and users)'}`);
     if (process.env.OPEN) {
       const [command, args] = browserCommand(url);
       spawn(command, args, { stdio: 'ignore', detached: true })
