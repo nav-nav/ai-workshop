@@ -21,7 +21,8 @@ what the next person would not get from the code, [spec/](../../../spec/), `AGEN
 - surprises and gotchas: a command that fails in a non-obvious way, and its fix
 - an approach that was tried and dropped, and why
 - a decision the user made that isn't written down anywhere else
-- environment facts: needed tokens, flaky steps, slow steps, ordering constraints
+- environment facts: which tokens or env vars are needed (names only, never values), flaky steps,
+  slow steps, ordering constraints
 
 Leave out the diff, a list of changed files, anything already in the commit message, and secrets
 (tokens, credentials, personal data). If the task taught nothing new, say so and write no note.
@@ -46,5 +47,6 @@ Keep it short: a few bullets, not a report.
 
 ## 3. Report
 
-Give the path of the new note and its bullets. Commit it only if the user asks, or together with the
-task's own change. It lives in its own commit, separate from functional changes.
+Give the path of the new note and its bullets. Commit it only if the user asks, or when the task's
+change is committed: then as a separate commit after it, on the same branch. Never put the note in
+the same commit as a functional change.
