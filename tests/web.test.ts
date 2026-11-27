@@ -947,7 +947,12 @@ test('serve: OPEN opens the page with the platform\'s browser command', () => {
 });
 
 test('serve: `node src/serve.ts` keeps serving until it is stopped', async (t) => {
+  // From an empty directory: serve.ts reads `.env` from its cwd and fills empty variables (OPEN: '') from it,
+  // so run from the project root it would pick up the developer's own `.env` (OPEN, HOST, GITHUB_TOKEN).
+  const dir = await mkdtemp(join(tmpdir(), 'skill-atlas-serve-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
   const child = spawn(process.execPath, [fileURLToPath(new URL('../src/serve.ts', import.meta.url))], {
+    cwd: dir,
     env: { ...process.env, PORT: '0', OPEN: '' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
