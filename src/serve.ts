@@ -5,7 +5,7 @@ import { resolve, sep, extname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { SERVER } from './browser.ts';
-import type { Fetch } from './core/github.ts';
+import { describe, type Fetch } from './core/github.ts';
 
 const WEB = fileURLToPath(new URL('../web', import.meta.url));
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css' };
@@ -60,7 +60,7 @@ export function createWebServer({ root = WEB, token, fetch: github = (url, init)
     try {
       answer = await github(upstream.href, { headers });
     } catch (error) {
-      return send(res, 502, 'application/json', JSON.stringify({ message: `Cannot reach GitHub: ${error instanceof Error ? error.message : error}` }));
+      return send(res, 502, 'application/json', JSON.stringify({ message: `Cannot reach GitHub: ${describe(error)}` }));
     }
     send(res, answer.status, answer.headers.get('content-type') ?? 'application/octet-stream', new Uint8Array(await answer.arrayBuffer()));
   }

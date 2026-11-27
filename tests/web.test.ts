@@ -366,6 +366,7 @@ async function openPage(fetch: typeof globalThis.fetch) {
   const window: Record<string, unknown> = {
     fetch,
     TextDecoder,
+    setTimeout, // the core waits before trying a failed GitHub request again
     document: { getElementById: (id: string) => elements[id] ?? null, createElement: (tag: string) => new FakeElement(tag) },
   };
   let windowStatus = '';
@@ -929,4 +930,32 @@ test('page: an organization with the server\'s GITHUB_TOKEN → through the serv
   for (const request of upstream.requests.filter((r) => r.url.startsWith('https://api.github.com/'))) {
     assert.equal(request.authorization, 'Bearer secret-token', request.url);
   }
+});
+
+test('page (issue #30): GitHub cannot be reached for one repository of an organization → the others, and a warning', async () => {
+  // What src/serve.ts answers when its fetch throws, on every try.
+  const recording: Recording = {
+    ...recorded('Kotlin'),
+    'https://api.github.com/repos/Kotlin/kotlinx-rpc': { status: 502, body: { message: 'Cannot reach GitHub: fetch failed (read ECONNRESET)' } },
+  };
+  const page = await openPage(withServerToken(recording) as typeof fetch);
+  await page.scan('https://github.com/Kotlin');
+  assert.equal(page.status.textContent, '', 'no error for the scan as a whole');
+  assert.equal(page.status.className, 'status');
+  assert.match(page.results.children[0].textContent, /3 repositories · 13 skills/);
+  const groups = page.results.querySelectorAll('.repo-group');
+  assert.deepEqual(groups.map((group) => /Kotlin\/[\w.-]+/.exec(group.children[0].textContent)?.[0]), ['Kotlin/dataframe', 'Kotlin/kotlin-agent-skills', 'Kotlin/multik']);
+  assert.equal(
+    page.results.children[1].textContent,
+    '⚠ Kotlin/kotlinx-rpc: GitHub answered 502 for https://api.github.com/repos/Kotlin/kotlinx-rpc: Cannot reach GitHub: fetch failed (read ECONNRESET); skipped',
+  );
+  assert.equal(page.filter.hidden, false);
+});
+
+test('serve (issue #30): a fetch that throws → 502 with the cause, which `fetch failed` alone does not say', async (t) => {
+  const fetch: Fetch = () => Promise.reject(new TypeError('fetch failed', { cause: new Error('read ECONNRESET') }));
+  const { server, port } = await startServer({ token: 'secret-token', fetch });
+  t.after(() => server.close());
+  const answer = await rawGet(port, `/api/github?url=${encodeURIComponent('https://api.github.com/repos/Kotlin/kotlinx-rpc')}`, { 'X-Skill-Atlas': '1' });
+  assert.deepEqual(answer, { status: 502, body: JSON.stringify({ message: 'Cannot reach GitHub: fetch failed (read ECONNRESET)' }) });
 });

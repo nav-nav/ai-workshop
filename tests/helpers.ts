@@ -37,6 +37,9 @@ export function recorded(id: string): Recording {
   return JSON.parse(readFileSync(new URL(`./recordings/${id.replace('/', '-')}.json`, import.meta.url), 'utf8'));
 }
 
+/** No wait before trying a failed request again: the tests count the tries, not the time. */
+export const NO_WAIT = [0, 0];
+
 /**
  * `skill-atlas <args>`, as the CLI runs it, with GitHub answering from a recording (EXAMPLE by
  * default). With GITHUB_TOKEN (`search`, the default), skills are found through code search;
@@ -48,7 +51,7 @@ export async function atlas(args: string[], { recording = EXAMPLE, search = true
   const stdout: string[] = [];
   const stderr: string[] = [];
   const code = await run(args, {
-    open: (input) => (isGitHubUrl(input) ? openGitHubUrl(input, { fetch: github, token }) : openDirectory(input)),
+    open: (input) => (isGitHubUrl(input) ? openGitHubUrl(input, { fetch: github, token, retryDelays: NO_WAIT }) : openDirectory(input)),
     print: (text) => stdout.push(text),
     error: (text) => stderr.push(text),
   });

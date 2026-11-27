@@ -1,3 +1,4 @@
+import { Unreachable } from './errors.ts';
 import { findSkills, type SkillFile } from './find.ts';
 import { sortSkills, type Owner, type Repository, type Skill } from './model.ts';
 import { parseSkill } from './parse.ts';
@@ -41,10 +42,24 @@ export async function scan(source: Source): Promise<ScanResult> {
   };
 }
 
-/** Every repository of the owner, scanned as one repository is, in the sources' order. */
+/**
+ * Every repository of the owner, scanned as one repository is, in the sources' order. A repository
+ * whose files GitHub cannot be reached for is skipped with a warning, and the others are kept.
+ */
 export async function scanOwner(source: OwnerSource): Promise<OwnerScanResult> {
-  const repositories = await mapLimit(source.sources, PARALLEL_REPOSITORIES, scan);
-  return { owner: source.owner, repositories, warnings: source.warnings };
+  const scanned = await mapLimit(source.sources, PARALLEL_REPOSITORIES, async (repository): Promise<ScanResult | string> => {
+    try {
+      return await scan(repository);
+    } catch (error) {
+      if (!(error instanceof Unreachable)) throw error;
+      return `${repository.repository.id}: ${error.message}; skipped`;
+    }
+  });
+  return {
+    owner: source.owner,
+    repositories: scanned.filter((item) => typeof item !== 'string'),
+    warnings: [...source.warnings, ...scanned.filter((item) => typeof item === 'string')],
+  };
 }
 
 async function readSkill(source: Source, file: SkillFile): Promise<{ skill?: Skill; warning?: string }> {

@@ -1,6 +1,8 @@
 // src/core/errors.ts
 var AtlasError = class extends Error {
 };
+var Unreachable = class extends AtlasError {
+};
 
 // src/core/model.ts
 function skillLink(repository, skill) {
@@ -6335,8 +6337,19 @@ async function scan(source2) {
   };
 }
 async function scanOwner(source2) {
-  const repositories = await mapLimit(source2.sources, PARALLEL_REPOSITORIES, scan);
-  return { owner: source2.owner, repositories, warnings: source2.warnings };
+  const scanned = await mapLimit(source2.sources, PARALLEL_REPOSITORIES, async (repository) => {
+    try {
+      return await scan(repository);
+    } catch (error) {
+      if (!(error instanceof Unreachable)) throw error;
+      return `${repository.repository.id}: ${error.message}; skipped`;
+    }
+  });
+  return {
+    owner: source2.owner,
+    repositories: scanned.filter((item) => typeof item !== "string"),
+    warnings: [...source2.warnings, ...scanned.filter((item) => typeof item === "string")]
+  };
 }
 async function readSkill(source2, file) {
   const bytes = await source2.read(file.path);
@@ -6469,7 +6482,7 @@ async function openGitHubOwner(input2, options) {
       const { id: resolved, sha } = await resolve(github, id);
       return source(github, resolved, sha, byRepository.get(id), []);
     } catch (error) {
-      if (!(error instanceof NotFound)) throw error;
+      if (!(error instanceof NotFound || error instanceof Unreachable)) throw error;
       return `${id}: ${error.message}; skipped`;
     }
   });
@@ -6543,16 +6556,28 @@ function files(tree) {
 }
 var NotFound = class extends AtlasError {
 };
-function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = "set GITHUB_TOKEN" }) {
+var RETRY_DELAYS = [250, 1e3];
+var RETRIED_STATUSES = /* @__PURE__ */ new Set([502, 503, 504]);
+function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = "set GITHUB_TOKEN", retryDelays = RETRY_DELAYS }) {
   const headers = { Accept: "application/vnd.github+json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   const answers = /* @__PURE__ */ new Map();
   async function get(url, init) {
-    try {
-      return await fetch2(url, init);
-    } catch (error) {
-      throw new AtlasError(`Cannot reach GitHub: ${describe(error)}`);
+    for (let attempt = 0; ; attempt++) {
+      const last = attempt === retryDelays.length;
+      try {
+        const response = await fetch2(url, init);
+        if (last || !RETRIED_STATUSES.has(response.status)) return response;
+        await response.body?.cancel();
+      } catch (error) {
+        if (last) throw new Unreachable(`Cannot reach GitHub: ${describe(error)}`);
+      }
+      await new Promise((done) => setTimeout(done, retryDelays[attempt]));
     }
+  }
+  function failed(status2, url, text = "") {
+    const message = `GitHub answered ${status2} for ${url}${text && `: ${text}`}`;
+    return status2 >= 500 ? new Unreachable(message) : new AtlasError(message);
   }
   async function request(url, notFound) {
     const response = await get(url, { headers });
@@ -6565,7 +6590,7 @@ function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = "set GI
       throw new AtlasError(`GitHub rate limit reached; ${token || authenticated ? "try again in a minute" : rateLimitAdvice}`);
     }
     if (response.status === 401) throw new AtlasError("GitHub rejected the token in GITHUB_TOKEN");
-    throw new AtlasError(`GitHub answered ${response.status} for ${url}${text && `: ${text}`}`);
+    throw failed(response.status, url, text);
   }
   return {
     /** A GitHub API answer; `notFound` explains a 404. */
@@ -6577,7 +6602,7 @@ function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = "set GI
     async raw(url) {
       const response = await get(url);
       if (response.status === 404) return void 0;
-      if (!response.ok) throw new AtlasError(`GitHub answered ${response.status} for ${url}`);
+      if (!response.ok) throw failed(response.status, url);
       return new Uint8Array(await response.arrayBuffer());
     }
   };
