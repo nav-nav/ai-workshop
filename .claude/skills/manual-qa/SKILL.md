@@ -52,13 +52,13 @@ Built-in scripts, derived from [spec/web.md](../../../spec/web.md):
 
 | Script               | Checks                                                           |
 |----------------------|------------------------------------------------------------------|
-| `scan-repository`    | Scan a repo → "Scanning…", then skills in collapsible cards      |
+| `scan-repository`    | Scan a repo → "Scanning…", skill list; click → detail panel     |
 | `filter-skills`      | Filter field appears, filters by name/description, clear restores|
 | `no-skills`          | Repo with no skills → empty message, filter hidden               |
 | `scan-organization`  | Organization → owner header, grouped repos, 30 skills            |
 | `filter-organization`| Filter across repos, hides empty groups, clear restores          |
 
-Selectors: `#repo-url`, the **Scan** button, `#status`, `#filter`, `.skill-card` (`summary` opens it),
+Selectors: `#repo-url`, the **Scan** button, `#status`, `#filter`, `.skill-card` (click shows it in `#detail-panel`),
 `.repo-group`, `.repo-header`.
 
 ## 4. Report
