@@ -19,11 +19,14 @@ including uncommitted changes.
 
 ```bash
 git fetch -q origin main
-git diff origin/main...HEAD --stat && git diff origin/main...HEAD   # committed
-git diff HEAD                                                       # uncommitted
+git diff origin/main...HEAD --stat -- . ':!memory/' && git diff origin/main...HEAD -- . ':!memory/'  # committed
+git diff HEAD -- . ':!memory/'                                      # uncommitted
 git log --format='%h %s%n%b' origin/main..HEAD                      # the commits
 gh pr diff <number> && gh pr view <number> --json title,body,commits  # a pull request
 ```
+
+Never review the notes in `memory/` (written by `/update-memory`): leave them out of the diff, and
+do not read them or report anything about them. For a pull request, skip their hunks in `gh pr diff`.
 
 Read [spec/](../../../spec/) and [AGENTS.md](../../../AGENTS.md) before you judge behaviour.
 Read each changed file in full, not just its hunks.
