@@ -23,15 +23,22 @@ export type GitHubOptions = {
 const API = 'https://api.github.com';
 const RAW = 'https://raw.githubusercontent.com';
 
-/** `https://github.com/owner/repo`, with or without the scheme, a trailing slash or `.git`. */
+/**
+ * `https://github.com/owner/repo`, with or without the scheme or `.git`. Anything GitHub's address
+ * bar adds after the repository (`/tree/<branch>`, `/blob/…`, `/pulls`, `?query`, `#readme`) is
+ * dropped: the repository is scanned on its default branch all the same (issue #39).
+ */
 export function parseGitHubUrl(input: string): { owner: string; repo: string } | undefined {
-  const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(input.trim());
+  const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#]\S*)?$/i.exec(input.trim());
   return match ? { owner: match[1], repo: match[2] } : undefined;
 }
 
-/** `https://github.com/owner`: an organization or a user, with or without the scheme or a trailing slash. */
+/**
+ * `https://github.com/owner`: an organization or a user, with or without the scheme, a trailing
+ * slash, a `?query` (`?tab=repositories`) or a `#fragment`.
+ */
 export function parseGitHubOwner(input: string): { owner: string } | undefined {
-  const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/?$/i.exec(input.trim());
+  const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/?(?:[?#]\S*)?$/i.exec(input.trim());
   return match ? { owner: match[1] } : undefined;
 }
 

@@ -6530,11 +6530,11 @@ function firstSentence(text) {
 var API = "https://api.github.com";
 var RAW = "https://raw.githubusercontent.com";
 function parseGitHubUrl(input2) {
-  const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(input2.trim());
+  const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#]\S*)?$/i.exec(input2.trim());
   return match ? { owner: match[1], repo: match[2] } : void 0;
 }
 function parseGitHubOwner(input2) {
-  const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/?$/i.exec(input2.trim());
+  const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/?(?:[?#]\S*)?$/i.exec(input2.trim());
   return match ? { owner: match[1] } : void 0;
 }
 function openGitHubUrl(input2, options) {

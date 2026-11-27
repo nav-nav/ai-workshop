@@ -127,6 +127,13 @@ test('scan returns all 43 skills for JetBrains/MPS through the tree', async () =
   }
 });
 
+test('scan of a repository URL copied from the browser (/tree/<branch>, #readme, /pulls) is the repository\'s (issue #39)', async () => {
+  const plain = await backend(recorded('JetBrains/koog')).scan('https://github.com/JetBrains/koog');
+  for (const url of ['https://github.com/JetBrains/koog/tree/develop', 'https://github.com/JetBrains/koog#readme', 'https://github.com/JetBrains/koog/pulls']) {
+    assert.deepEqual(await backend(recorded('JetBrains/koog')).scan(url), plain, url);
+  }
+});
+
 // --- scan: error handling ---
 
 test('scan propagates errors for invalid URLs', async () => {

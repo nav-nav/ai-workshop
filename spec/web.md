@@ -1,7 +1,7 @@
 # Web view
 A local page at `http://localhost:3000`.
 ## Input
-A **GitHub repository** URL, or an **organization's or user's** (`https://github.com/<owner>`), typed into the field.
+A **GitHub repository** URL, or an **organization's or user's** (`https://github.com/<owner>`), typed into the field. Any URL GitHub's address bar shows for the repository (`/tree/<branch>`, `/pulls`, `#readme`, …) scans the repository, as in the CLI (`spec/analysis.md`, *Input*; issue #39).
 ## Layout
 A split-panel layout: the **skill list** on the right, the **detail panel** on the left. The list stays on the right while the detail panel is hidden. Each skill in the list is a button: it can be reached with Tab and activated with Enter or Space, as well as clicked. Clicking a skill in the list shows its **name**, **description**, **link** and Markdown **body** in the detail panel; the clicked card is highlighted. The detail panel is hidden until a skill is clicked, and cleared on each new scan.
 ## Output
