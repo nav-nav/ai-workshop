@@ -12,6 +12,7 @@ Skill: id = `repo:path`, name, description, commit
 - The link pins the *scanned commit*
 - Malformed front matter → a *warning*, the scan goes on
 - Unreachable repository → a clear message, exit code 1
+- With **`GITHUB_TOKEN`**, every request carries it, the raw `SKILL.md` reads too: a *private* repository the token can see is scanned like a public one; without the token its raw files are a 404 (issue #33)
 ## Organization or user
 `https://github.com/<owner>`, with or without the scheme or a trailing slash: every repository of the owner that has a `SKILL.md`, each scanned as a repository is.
 - Needs **`GITHUB_TOKEN`**: one *code search* across the owner (`org:` or `user:`) finds every `SKILL.md`. Without a token there is no code search, and listing hundreds of trees is far beyond the anonymous rate limit, so the scan is *refused before any request*, with a clear message, exit code 1

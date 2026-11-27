@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { openGitHub, openGitHubOwner, parseGitHubOwner, parseGitHubUrl } from '../src/core/github.ts';
 import { parseSkill } from '../src/core/parse.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
-import { atlas, CLI, EXAMPLE_COMMIT, FIXTURE } from './helpers.ts';
+import { atlas, CLI, EXAMPLE_COMMIT, FIXTURE, privately } from './helpers.ts';
 
 const fixture = await atlas(['scan', FIXTURE]);
 const example = await atlas(['scan', 'github.com/JetBrains/example']);
@@ -247,4 +247,24 @@ test('an organization: the rate limit with a token → try again later', async (
   const result = await atlas(['scan', 'https://github.com/JetBrains'], { recording });
   assert.equal(result.code, 1);
   assert.equal(result.stderr, 'GitHub rate limit reached; try again in a minute');
+});
+
+// --- private repositories, which GITHUB_TOKEN can see (issue #33) ---
+
+test('a private repository with GITHUB_TOKEN → its skills are read with the token, as a public one is', async () => {
+  const result = await atlas(['scan', 'github.com/JetBrains/example'], { through: (github) => privately(github, ['JetBrains/example']) });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, example.stdout);
+  assert.equal(result.stderr, '');
+});
+
+test("a user's private repository with GITHUB_TOKEN → every skill, not 'listed, but not found at the scanned commit'", async () => {
+  const paths = ['analyze', 'review', 'record-demo', 'manual-qa'].map((name) => `.claude/skills/${name}/SKILL.md`);
+  const recording = ownerRecording('nav-nav', 'User', [{ total: 4, items: paths.map((path) => ['nav-nav/ai-workshop', path]) }], ['nav-nav/ai-workshop'], {
+    ...Object.fromEntries(paths.map((path) => [`nav-nav/ai-workshop:${path}`, SKILL(path.split('/')[2], 'A private skill.')])),
+  });
+  const result = await atlas(['scan', 'https://github.com/nav-nav'], { recording, through: (github) => privately(github, ['nav-nav/ai-workshop']) });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout.split('\n')[0], 'nav-nav · 1 repository · 4 skills');
+  assert.equal(result.stderr, '');
 });

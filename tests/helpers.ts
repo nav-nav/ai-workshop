@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { run } from '../src/commands.ts';
-import { isGitHubUrl, openGitHubUrl } from '../src/core/github.ts';
+import { isGitHubUrl, openGitHubUrl, type Fetch } from '../src/core/github.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
 import { openDirectory } from '../src/local.ts';
 
@@ -37,14 +37,33 @@ export function recorded(id: string): Recording {
   return JSON.parse(readFileSync(new URL(`./recordings/${id.replace('/', '-')}.json`, import.meta.url), 'utf8'));
 }
 
+/** The token `atlas` scans with, as GITHUB_TOKEN. */
+export const TEST_TOKEN = 'test';
+
+/**
+ * GitHub with `repositories` (`owner/repo`, or `owner` for all of its) private, as `token` can see
+ * them: their raw files are a 404 without `Authorization: Bearer <token>`, as
+ * raw.githubusercontent.com answers (issue #33). The API answers are not checked here; the token
+ * reaches them already.
+ */
+export function privately(github: Fetch, repositories: string[], token = TEST_TOKEN): Fetch {
+  const raw = repositories.map((id) => `https://raw.githubusercontent.com/${id}/`);
+  return (url, init) => {
+    if (raw.some((prefix) => url.startsWith(prefix)) && init?.headers?.Authorization !== `Bearer ${token}`) {
+      return Promise.resolve(new Response('404: Not Found', { status: 404 }));
+    }
+    return github(url, init);
+  };
+}
+
 /**
  * `skill-atlas <args>`, as the CLI runs it, with GitHub answering from a recording (EXAMPLE by
- * default). With GITHUB_TOKEN (`search`, the default), skills are found through code search;
- * without it, through the tree.
+ * default), through `through` if given. With GITHUB_TOKEN (`search`, the default), skills are
+ * found through code search; without it, through the tree.
  */
-export async function atlas(args: string[], { recording = EXAMPLE, search = true } = {}) {
-  const github = replay(recording);
-  const token = search ? 'test' : undefined;
+export async function atlas(args: string[], { recording = EXAMPLE, search = true, through = (github: Fetch) => github } = {}) {
+  const github = through(replay(recording));
+  const token = search ? TEST_TOKEN : undefined;
   const stdout: string[] = [];
   const stderr: string[] = [];
   const code = await run(args, {

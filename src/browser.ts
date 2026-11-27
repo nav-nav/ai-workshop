@@ -15,7 +15,7 @@ export type BrowserOptions = {
 export const SERVER = {
   /** `{ token: boolean }`: whether the server has a GITHUB_TOKEN. Never the token. */
   config: '/api/config',
-  /** `?url=<GitHub URL>`: GitHub's answer, with the server's token for api.github.com. */
+  /** `?url=<GitHub URL>`: GitHub's answer, with the server's token. */
   github: '/api/github',
   /** Required on `github`, so that another site cannot make the request from a browser. */
   header: 'X-Skill-Atlas',

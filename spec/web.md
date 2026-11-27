@@ -26,7 +26,7 @@ It listens on `127.0.0.1` only (`HOST` and `PORT` override). It keeps serving un
 
 The page cannot read environment variables, so:
 - `GET /api/config` → `{"token": true | false}`: whether the server has one; *never the token*. The page asks before every scan.
-- `GET /api/github?url=<GitHub URL>` → GitHub's answer, status and body. The server adds `Authorization: Bearer $GITHUB_TOKEN` for `api.github.com`; raw files go without it, as in the CLI.
+- `GET /api/github?url=<GitHub URL>` → GitHub's answer, status and body. The server adds `Authorization: Bearer $GITHUB_TOKEN` to every request, raw files too, as the CLI does: without it a private repository's raw files are a 404, and its skills would be skipped (issue #33).
   - Only `https://api.github.com/…` and `https://raw.githubusercontent.com/…`; any other URL → 400.
   - Only with the `X-Skill-Atlas: 1` header and a `Host` that is `localhost` or an IP address → else 403, so another site open in the browser cannot use the token (cross-site requests, DNS rebinding). With `HOST` set beyond `127.0.0.1`, whoever reaches the server can.
 - Rate limit: with the server's token, "GitHub rate limit reached; try again in a minute"; without, "GitHub rate limit reached; start npm run serve with GITHUB_TOKEN set".

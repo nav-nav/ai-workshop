@@ -6544,8 +6544,8 @@ function files(tree) {
 var NotFound = class extends AtlasError {
 };
 function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = "set GITHUB_TOKEN" }) {
-  const headers = { Accept: "application/vnd.github+json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const authorization = token ? { Authorization: `Bearer ${token}` } : {};
+  const headers = { Accept: "application/vnd.github+json", ...authorization };
   const answers = /* @__PURE__ */ new Map();
   async function get(url, init) {
     try {
@@ -6573,9 +6573,12 @@ function client({ fetch: fetch2, token, authenticated, rateLimitAdvice = "set GI
       if (!answers.has(url)) answers.set(url, request(url, notFound));
       return answers.get(url);
     },
-    /** A file's bytes at the scanned commit, or undefined if it is not there. */
+    /**
+     * A file's bytes at the scanned commit, or undefined if it is not there. With the token: a
+     * private repository's raw files are a 404 without it (issue #33).
+     */
     async raw(url) {
-      const response = await get(url);
+      const response = await get(url, { headers: authorization });
       if (response.status === 404) return void 0;
       if (!response.ok) throw new AtlasError(`GitHub answered ${response.status} for ${url}`);
       return new Uint8Array(await response.arrayBuffer());
@@ -6594,7 +6597,7 @@ function describe(error) {
 var SERVER = {
   /** `{ token: boolean }`: whether the server has a GITHUB_TOKEN. Never the token. */
   config: "/api/config",
-  /** `?url=<GitHub URL>`: GitHub's answer, with the server's token for api.github.com. */
+  /** `?url=<GitHub URL>`: GitHub's answer, with the server's token. */
   github: "/api/github",
   /** Required on `github`, so that another site cannot make the request from a browser. */
   header: "X-Skill-Atlas"

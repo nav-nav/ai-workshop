@@ -13,7 +13,7 @@ import { createBrowserBackend, type WebOwnerResult, type WebScanResult } from '.
 import { browserCommand, createWebServer } from '../src/serve.ts';
 import type { Fetch } from '../src/core/github.ts';
 import { replay, type Recording } from '../src/core/replay.ts';
-import { atlas, recorded, EXAMPLE_COMMIT } from './helpers.ts';
+import { atlas, privately, recorded, EXAMPLE_COMMIT } from './helpers.ts';
 
 /** The browser backend without the server, on a repository: `scan` gives one repository's result. */
 function backend(recording: Recording) {
@@ -711,7 +711,7 @@ test('serve: /api/config tells whether the server has a token, never the token',
   }
 });
 
-test('serve: /api/github sends the token to api.github.com only, and reaches nothing but GitHub', async (t) => {
+test('serve: /api/github sends the token to GitHub, raw files too, and reaches nothing but GitHub', async (t) => {
   const upstream = github(EXAMPLE_SEARCH);
   const { server, port } = await startServer({ token: 'secret-token', fetch: upstream.fetch });
   t.after(() => server.close());
@@ -719,7 +719,7 @@ test('serve: /api/github sends the token to api.github.com only, and reaches not
 
   const raw = `https://raw.githubusercontent.com/JetBrains/example/${EXAMPLE_COMMIT}/.claude/skills/commits/SKILL.md`;
   assert.deepEqual(await proxy(raw), { status: 200, body: SKILL_CONTENT });
-  assert.deepEqual(upstream.requests, [{ url: raw, authorization: undefined }], 'no token for raw files, as in the CLI');
+  assert.deepEqual(upstream.requests, [{ url: raw, authorization: 'Bearer secret-token' }], 'a private repository\'s raw files need it (issue #33)');
 
   for (const url of ['https://example.com/', 'http://api.github.com/repos/JetBrains/example', 'https://api.github.com.example.com/x', 'not a url']) {
     assert.equal((await proxy(url)).status, 400, url);
@@ -916,6 +916,20 @@ test('page: an organization without the server\'s GITHUB_TOKEN → says where to
   assert.equal(page.status.textContent, 'Scanning every repository of https://github.com/JetBrains needs GitHub code search, which needs a token; start npm run serve with GITHUB_TOKEN set');
   assert.equal(page.status.className, 'status error');
   assert.deepEqual(upstream.requests, []);
+});
+
+test('page: an organization\'s private repositories with the server\'s GITHUB_TOKEN → every skill, no "not found" warning (issue #33)', async (t) => {
+  const upstream = github(recorded('Kotlin'));
+  const { server, port } = await startServer({ token: 'secret-token', fetch: privately(upstream.fetch, ['Kotlin'], 'secret-token') });
+  t.after(() => server.close());
+  const page = await openPage(servedFrom(port));
+  await page.scan('https://github.com/Kotlin');
+  assert.equal(page.status.textContent, '');
+  assert.match(page.results.textContent, /4 repositories · 30 skills/);
+  assert.doesNotMatch(page.results.textContent, /not found at the scanned commit/);
+  const raw = upstream.requests.filter((r) => r.url.startsWith('https://raw.githubusercontent.com/'));
+  assert.equal(raw.length, 30);
+  for (const request of raw) assert.equal(request.authorization, 'Bearer secret-token', request.url);
 });
 
 test('page: an organization with the server\'s GITHUB_TOKEN → through the server, with the token', async (t) => {
