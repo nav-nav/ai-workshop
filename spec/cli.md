@@ -23,3 +23,28 @@ Kotlin/kotlin-agent-skills · 10 skills
 ```
 - The owner, the number of repositories and of skills; then each repository, after a blank line, as its own scan prints it
 - A repository's warnings start with its name: `warning: Kotlin/multik: <path>: …`
+## Cluster
+`./skill-atlas cluster <GitHub URL | directory>`: scans, then groups the skills with `claude -p`
+### Output
+```
+JetBrains/kotlin · 6 skills · 2 clusters
+
+Build & Release
+  build-tools-bump-gradle-api — Bumps the Gradle API…
+  release-checklist — Follows the release checklist…
+
+Code Quality
+  code-style — Follow the project's code style.
+```
+- The repository or owner, the skill count and the cluster count; then each cluster after a blank line: the cluster name, then each skill indented with two spaces, with the description's *first sentence*
+- No link: the reader already knows the repository
+### Organization or user
+```
+Kotlin · 30 skills · 3 clusters
+
+Build & Release
+  build-tools-bump-gradle-api — Bumps the Gradle API…
+  …
+```
+- Skills from all repositories clustered together
+- No skills → `<id> · 0 skills`, no clustering

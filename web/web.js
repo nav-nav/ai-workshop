@@ -2,6 +2,31 @@
 var AtlasError = class extends Error {
 };
 
+// src/core/cluster.ts
+function clusterPrompt(skills) {
+  const list = skills.map((s) => `- ${s.name}${s.description ? ` \u2014 ${s.description}` : ""}`).join("\n");
+  return `Group these skills into clusters by their domain or purpose. Each skill must appear in exactly one cluster. Output a JSON array and nothing else \u2014 no markdown fences, no commentary.
+
+Skills:
+${list}
+
+Output format: [{"cluster": "Group Name", "skills": ["skill-name-1", "skill-name-2"]}]`;
+}
+function parseClusters(response) {
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(response)?.[1];
+  const text = fenced ?? response;
+  const match = /\[[\s\S]*\]/.exec(text);
+  if (!match) throw new AtlasError("Could not parse the clustering response as JSON");
+  const parsed = JSON.parse(match[0]);
+  if (!Array.isArray(parsed)) throw new AtlasError("The clustering response is not an array");
+  return parsed.map((item) => {
+    if (typeof item.cluster !== "string" || !Array.isArray(item.skills)) {
+      throw new AtlasError('Each cluster must have a "cluster" string and a "skills" array');
+    }
+    return { cluster: item.cluster, skills: item.skills };
+  });
+}
+
 // src/core/model.ts
 function skillLink(repository, skill) {
   const path = skill.path.split("/").map(encodeURIComponent).join("/");
@@ -6358,13 +6383,15 @@ async function readSkill(source2, file) {
 // src/commands.ts
 var usage = `Usage: skill-atlas <command>
 
-  scan <GitHub URL | directory>   find every SKILL.md in a repository, or in every
-                                  repository of a GitHub organization or user, and print it
-  help                            show this help`;
+  scan <GitHub URL | directory>      find every SKILL.md in a repository, or in every
+                                     repository of a GitHub organization or user, and print it
+  cluster <GitHub URL | directory>   scan, then group the skills into clusters with claude -p
+  help                               show this help`;
 async function run(args, context) {
   const [command = "help", ...rest] = args;
   try {
     if (command === "scan") await scanCommand(rest, context);
+    else if (command === "cluster") await clusterCommand(rest, context);
     else if (command === "help") context.print(usage);
     else throw new AtlasError(`Unknown command: ${command}
 
@@ -6383,6 +6410,58 @@ async function scanCommand(args, context) {
   const result = await scan(opened);
   printRepository(result.repository, result.skills, context);
   for (const warning of result.warnings) context.error(`warning: ${warning}`);
+}
+async function clusterCommand(args, context) {
+  if (args.length !== 1) throw new AtlasError("Usage: skill-atlas cluster <GitHub URL | directory>");
+  if (!context.ask) throw new AtlasError("claude is not available");
+  const opened = await context.open(args[0]);
+  if ("sources" in opened) {
+    const result = await scanOwner(opened);
+    const allSkills = result.repositories.flatMap((r) => r.skills.map((s) => ({ ...s, repository: r.repository.id })));
+    if (allSkills.length === 0) {
+      context.print(`${result.owner.login} \xB7 0 skills`);
+      return;
+    }
+    const clusters = await askClusters(allSkills, context.ask);
+    const skillsByName = new Map(allSkills.map((s) => [s.name, s]));
+    const total = allSkills.length;
+    context.print(`${result.owner.login} \xB7 ${count(total, "skill", "skills")} \xB7 ${count(clusters.length, "cluster", "clusters")}`);
+    printClusters(clusters, skillsByName, context);
+    for (const warning of result.warnings) context.error(`warning: ${warning}`);
+    for (const r of result.repositories) {
+      for (const warning of r.warnings) context.error(`warning: ${r.repository.id}: ${warning}`);
+    }
+  } else {
+    const result = await scan(opened);
+    if (result.skills.length === 0) {
+      context.print(`${result.repository.id} \xB7 0 skills`);
+      return;
+    }
+    const clusters = await askClusters(result.skills, context.ask);
+    const skillsByName = new Map(result.skills.map((s) => [s.name, s]));
+    context.print(`${result.repository.id} \xB7 ${count(result.skills.length, "skill", "skills")} \xB7 ${count(clusters.length, "cluster", "clusters")}`);
+    printClusters(clusters, skillsByName, context);
+    for (const warning of result.warnings) context.error(`warning: ${warning}`);
+  }
+}
+async function askClusters(skills, ask) {
+  const prompt = clusterPrompt(skills);
+  const response = await ask(prompt);
+  return parseClusters(response);
+}
+function printClusters(clusters, skillsByName, context) {
+  for (const cluster of clusters) {
+    context.print("");
+    context.print(cluster.cluster);
+    for (const name of cluster.skills) {
+      const skill = skillsByName.get(name);
+      if (skill) {
+        context.print(skill.description ? `  ${skill.name} \u2014 ${firstSentence(skill.description)}` : `  ${skill.name}`);
+      } else {
+        context.print(`  ${name}`);
+      }
+    }
+  }
 }
 function printOwner({ owner, repositories, warnings }, context) {
   const skills = repositories.reduce((sum, result) => sum + result.skills.length, 0);
