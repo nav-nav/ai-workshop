@@ -31,11 +31,13 @@ REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 - Otherwise **the end of the last status update** for this repository:
 
   ```bash
-  node .agents/skills/status-update/slack.ts last --repo "$REPO"
+  node .claude/skills/status-update/slack.ts last --repo "$REPO"
   ```
 
-  It prints the `<until>` of the newest status update the bot posted, which becomes this update's
-  `<since>`, so that updates neither overlap nor leave gaps. It exits 3 when there is none.
+  It prints the latest `<until>` among the status updates the bot posted (not that of the most
+  recent post: an update for a past time frame the user asked for doesn't move it back), which
+  becomes this update's `<since>`, so that updates neither overlap nor leave gaps. It exits 3 when
+  there is none.
 - Otherwise (no time frame, no earlier update) **the last 7 days**, and say so in the report.
 
 ## 2. Collect the merged pull requests and resolved issues
@@ -77,7 +79,7 @@ merged and no issues resolved.", which still marks the window as reported.
 Post once per window, as a command of its own:
 
 ```bash
-node .agents/skills/status-update/slack.ts post --repo "$REPO" \
+node .claude/skills/status-update/slack.ts post --repo "$REPO" \
   --since <since> --until <until> --file $TMPDIR/status-update.txt
 ```
 

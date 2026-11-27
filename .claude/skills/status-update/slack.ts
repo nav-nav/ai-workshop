@@ -1,9 +1,10 @@
 // Finds the last status update in Slack and posts the next one.
 //
-//   node .agents/skills/status-update/slack.ts last --repo <owner/name>
-//     Prints the end of the window ("until", an ISO time) of the newest status update for the
-//     repository posted by a bot in the channel. Exits 3 when there is none.
-//   node .agents/skills/status-update/slack.ts post --repo <owner/name> --since <ISO> --until <ISO> --file <list>
+//   node .claude/skills/status-update/slack.ts last --repo <owner/name>
+//     Prints the latest end of a window ("until", an ISO time) among the status updates for the
+//     repository posted by a bot in the channel, whatever order they were posted in. Exits 3 when
+//     there is none.
+//   node .claude/skills/status-update/slack.ts post --repo <owner/name> --since <ISO> --until <ISO> --file <list>
 //     Posts the status update: a header with the window, then the lines of <list> (one message per
 //     merged pull request or resolved issue). A list longer than one Slack message continues as
 //     replies in the thread. Prints the ts of the top-level message.
@@ -99,23 +100,24 @@ const command = positionals[0];
 if (command === 'last') {
   const repo = need('repo');
   const pattern = new RegExp(`^\\*Status update\\* for ${escapeRegExp(repo)}: (\\S+) to (\\S+)`);
+  // The latest end of any window reported, not the end of the newest message: an update for a
+  // past time frame the user asked for is posted after updates that reach further.
+  let latest = '';
   let cursor = '';
-  // conversations.history returns the newest messages first.
   for (let page = 0; page < MAX_HISTORY_PAGES; page++) {
     const params: Record<string, string> = { channel: values.channel!, limit: '200' };
     if (cursor) params.cursor = cursor;
     const body = await slack('conversations.history', params);
     for (const message of body.messages as SlackMessage[]) {
       const match = message.bot_id ? pattern.exec(message.text ?? '') : null;
-      if (match && ISO.test(match[2])) {
-        console.log(match[2]);
-        process.exit(0);
-      }
+      // ISO UTC times of the same format compare correctly as strings.
+      if (match && ISO.test(match[2]) && match[2] > latest) latest = match[2];
     }
     cursor = body.response_metadata?.next_cursor ?? '';
     if (!body.has_more || !cursor) break;
   }
-  fail(`No status update for ${repo} in the channel`, 3);
+  if (!latest) fail(`No status update for ${repo} in the channel`, 3);
+  console.log(latest);
 } else if (command === 'post') {
   const repo = need('repo');
   const since = need('since');
