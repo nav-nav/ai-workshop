@@ -2,15 +2,20 @@
 //
 //   node .claude/skills/issue-triage/slack.ts ask --text <message>
 //     Posts the message to the channel and prints its thread timestamp (ts).
-//   node .claude/skills/issue-triage/slack.ts wait --ts <ts> [--timeout <minutes>] [--interval <seconds>]
-//     Polls the thread until someone replies, then prints the reply and exits 0.
-//     Exits 2 when no reply arrives before the timeout (default 60 minutes).
+//   node .claude/skills/issue-triage/slack.ts reply --ts <thread ts> --text <message>
+//     Posts the message as a reply in the thread and prints its ts.
+//   node .claude/skills/issue-triage/slack.ts wait --ts <thread ts> [--after <ts>] [--timeout <minutes>] [--interval <seconds>]
+//     Polls the thread until a human replies after --after (default: after the question), then
+//     prints those replies, one per line as "<ts> <user>: <text>", and exits 0.
+//     Exits 2 when no such reply arrives before the timeout (default 60 minutes).
 //
 // Needs SLACK_BOT_TOKEN (a bot with chat:write and channels:history / groups:history).
 // The channel is C0CMJCT120L unless --channel is given.
 import { parseArgs } from 'node:util';
 
 const DEFAULT_CHANNEL = 'C0CMJCT120L';
+const USAGE = 'Usage: slack.ts ask --text <message> | reply --ts <ts> --text <message>'
+  + ' | wait --ts <ts> [--after <ts>] [--timeout <minutes>] [--interval <seconds>]';
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -18,6 +23,7 @@ const { positionals, values } = parseArgs({
     channel: { type: 'string', default: DEFAULT_CHANNEL },
     text: { type: 'string' },
     ts: { type: 'string' },
+    after: { type: 'string' },
     timeout: { type: 'string', default: '60' },
     interval: { type: 'string', default: '30' },
   },
@@ -49,29 +55,51 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+// A Slack ts ("1764237479.123456") as microseconds, so that two of them compare exactly.
+function micros(ts: string): bigint {
+  const match = /^(\d+)(?:\.(\d{1,6}))?$/.exec(ts);
+  if (!match) fail(`Not a Slack timestamp: ${ts}`);
+  return BigInt(match[1]) * 1_000_000n + BigInt((match[2] ?? '').padEnd(6, '0'));
+}
+
+function minutes(name: string, value: string): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) fail(`--${name} must be a non-negative number, got ${value}`);
+  return n;
+}
+
 const command = positionals[0];
 if (command === 'ask') {
   if (!values.text) fail('ask needs --text');
   const body = await slack('chat.postMessage', { channel: values.channel!, text: values.text }, true);
   console.log(body.ts);
+} else if (command === 'reply') {
+  if (!values.ts) fail('reply needs --ts');
+  if (!values.text) fail('reply needs --text');
+  const body = await slack('chat.postMessage', { channel: values.channel!, thread_ts: values.ts, text: values.text }, true);
+  console.log(body.ts);
 } else if (command === 'wait') {
   if (!values.ts) fail('wait needs --ts');
-  const deadline = Date.now() + Number(values.timeout) * 60_000;
-  const interval = Number(values.interval) * 1000;
+  const after = micros(values.after ?? values.ts);
+  const deadline = Date.now() + minutes('timeout', values.timeout!) * 60_000;
+  const interval = minutes('interval', values.interval!) * 1000;
   for (;;) {
-    const body = await slack('conversations.replies', { channel: values.channel!, ts: values.ts });
-    // The first message is the question itself; replies from bots (including this one) do not count.
-    const replies = (body.messages as SlackMessage[]).filter(m => m.ts !== values.ts && !m.bot_id);
+    const body = await slack('conversations.replies', { channel: values.channel!, ts: values.ts, limit: '1000' });
+    // Only human replies newer than --after count: the question itself, replies already read, and
+    // replies from bots (including this one) do not.
+    const replies = (body.messages as SlackMessage[])
+      .filter(m => !m.bot_id && micros(m.ts) > after)
+      .sort((a, b) => (micros(a.ts) < micros(b.ts) ? -1 : 1));
     if (replies.length > 0) {
-      for (const reply of replies) console.log(`${reply.user ?? 'unknown'}: ${reply.text ?? ''}`);
+      for (const reply of replies) console.log(`${reply.ts} ${reply.user ?? 'unknown'}: ${reply.text ?? ''}`);
       process.exit(0);
     }
     if (Date.now() + interval > deadline) {
-      console.error(`No reply in the thread after ${values.timeout} minutes`);
+      console.error(`No new reply in the thread after ${values.timeout} minutes`);
       process.exit(2);
     }
     await new Promise(r => setTimeout(r, interval));
   }
 } else {
-  fail('Usage: slack.ts ask --text <message> | wait --ts <ts> [--timeout <minutes>] [--interval <seconds>]');
+  fail(USAGE);
 }

@@ -90,25 +90,52 @@ Only a reproduced issue gets this label, and only after the recording is attache
 
 ## 6. Ask in Slack whether to fix it
 
-Only for a reproduced issue. Post to channel `C0CMJCT120L` with `SLACK_BOT_TOKEN`:
+Only for a reproduced issue. Post to channel `C0CMJCT120L` with `SLACK_BOT_TOKEN`, as a command
+of its own:
 
 ```bash
-TS=$(node .claude/skills/issue-triage/slack.ts ask --text "Issue #<number> reproduces: <title>
+node .claude/skills/issue-triage/slack.ts ask --text "Issue #<number> reproduces: <title>
 <issue URL>
 Priority: <high|medium|low>. <one-line summary of the behaviour and the code involved>
 Recording: <link>
-Should it be fixed? Reply in this thread.")
-node .claude/skills/issue-triage/slack.ts wait --ts "$TS" --timeout 60
+Should it be fixed? Reply in this thread."
 ```
 
-`wait` polls the thread and prints the first human replies. Read them:
+It prints the thread timestamp `<ts>`. Write it down (it is in the output; keep it in your notes
+and in the report): every later command needs it. Run `ask` only once per issue; if you already
+have a `<ts>` for this issue, wait on that thread instead of asking again.
+
+Then wait for a reply. The wait lasts up to 60 minutes in all, longer than a foreground command
+may run, so either run it in the background (for example with `run_in_background`):
+
+```bash
+node .claude/skills/issue-triage/slack.ts wait --ts <ts> --timeout 60
+```
+
+or, in the foreground, in rounds shorter than the command time limit (here 9 minutes, with a
+10-minute command timeout), repeating while it exits 2 until 60 minutes have passed in all:
+
+```bash
+node .claude/skills/issue-triage/slack.ts wait --ts <ts> --timeout 9
+```
+
+`wait` prints the human replies newer than the question, one per line as `<reply ts> <user>: <text>`
+(replies from bots are ignored). Read them:
 
 - **Approved** ("yes", "fix it", …): go to step 7.
 - **Declined** ("no", "won't fix", …): comment on the issue with the decision, label `wontfix` if
   the reply says so, and stop.
-- **Anything else** (a question, "later"): answer in the thread if you can, and wait again.
-- **No reply** (exit 2): do not label the issue. Tell the user the question is still open, with the
-  thread timestamp, so the wait can be resumed later with `wait --ts <ts>`.
+- **Anything else** (a question, "later"): answer in the thread if you can, then wait again, as
+  above (in the background or in rounds), for a reply newer than the latest one you have read, so
+  it is not returned again:
+
+  ```bash
+  node .claude/skills/issue-triage/slack.ts reply --ts <ts> --text "<answer>"
+  node .claude/skills/issue-triage/slack.ts wait --ts <ts> --after <latest reply ts> --timeout <minutes>
+  ```
+- **No reply** (exit 2 once 60 minutes have passed): do not label the issue. Tell the user the
+  question is still open, with the thread timestamp `<ts>` and the latest reply ts you read, so the
+  wait can be resumed later with `wait --ts <ts> [--after <latest reply ts>]`.
 
 If `SLACK_BOT_TOKEN` is missing or Slack returns an error, stop and report it; do not label the
 issue without the approval.
