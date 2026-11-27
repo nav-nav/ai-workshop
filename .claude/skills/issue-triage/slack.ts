@@ -1,9 +1,9 @@
 // Asks in Slack whether a reproduced issue should be fixed, and waits for the answer in the thread.
 //
-//   node .claude/skills/issue-triage/slack.ts ask --text <message>
-//     Posts the message to the channel and prints its thread timestamp (ts).
-//   node .claude/skills/issue-triage/slack.ts reply --ts <thread ts> --text <message>
-//     Posts the message as a reply in the thread and prints its ts.
+//   node .claude/skills/issue-triage/slack.ts ask < message
+//     Posts the message (read from stdin) to the channel and prints its thread timestamp (ts).
+//   node .claude/skills/issue-triage/slack.ts reply --ts <thread ts> < message
+//     Posts the message (read from stdin) as a reply in the thread and prints its ts.
 //   node .claude/skills/issue-triage/slack.ts wait --ts <thread ts> [--after <ts>] [--timeout <minutes>] [--interval <seconds>]
 //     Polls the thread until a human replies after --after (default: after the question), then
 //     prints those replies, one per line as "<ts> <user>: <text>", and exits 0.
@@ -11,17 +11,20 @@
 //
 // Needs SLACK_BOT_TOKEN (a bot with chat:write and channels:history / groups:history).
 // The channel is C0CMJCT120L unless --channel is given.
+//
+// The message comes from stdin, not from an argument, so that text quoted from an issue (backticks,
+// $(...), quotes) is never expanded by the shell: pass it with a quoted heredoc (<<'EOF').
+import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 const DEFAULT_CHANNEL = 'C0CMJCT120L';
-const USAGE = 'Usage: slack.ts ask --text <message> | reply --ts <ts> --text <message>'
+const USAGE = 'Usage: slack.ts ask < message | reply --ts <ts> < message'
   + ' | wait --ts <ts> [--after <ts>] [--timeout <minutes>] [--interval <seconds>]';
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     channel: { type: 'string', default: DEFAULT_CHANNEL },
-    text: { type: 'string' },
     ts: { type: 'string' },
     after: { type: 'string' },
     timeout: { type: 'string', default: '60' },
@@ -68,15 +71,23 @@ function minutes(name: string, value: string): number {
   return n;
 }
 
+// The message on stdin, without the trailing newline a heredoc adds.
+function message(command: string): string {
+  if (process.stdin.isTTY) fail(`${command} reads the message from stdin`);
+  const text = readFileSync(0, 'utf8').replace(/\s+$/, '');
+  if (!text) fail(`${command} needs a message on stdin`);
+  return text;
+}
+
 const command = positionals[0];
 if (command === 'ask') {
-  if (!values.text) fail('ask needs --text');
-  const body = await slack('chat.postMessage', { channel: values.channel!, text: values.text }, true);
+  const text = message('ask');
+  const body = await slack('chat.postMessage', { channel: values.channel!, text }, true);
   console.log(body.ts);
 } else if (command === 'reply') {
   if (!values.ts) fail('reply needs --ts');
-  if (!values.text) fail('reply needs --text');
-  const body = await slack('chat.postMessage', { channel: values.channel!, thread_ts: values.ts, text: values.text }, true);
+  const text = message('reply');
+  const body = await slack('chat.postMessage', { channel: values.channel!, thread_ts: values.ts, text }, true);
   console.log(body.ts);
 } else if (command === 'wait') {
   if (!values.ts) fail('wait needs --ts');

@@ -41,20 +41,34 @@ after(async () => {
 
 let runs = 0;
 
-async function run(responses: unknown[], ...args: string[]):
-  Promise<{ code: number; stdout: string; stderr: string; requests: { url: string; method: string; body: string | null }[] }> {
+type Result = { code: number; stdout: string; stderr: string; requests: { url: string; method: string; body: string | null }[] };
+
+function run(responses: unknown[], ...args: string[]): Promise<Result> {
+  return runWith({ responses, args });
+}
+
+// Runs the helper with `args` and `stdin`, or, with `script`, runs that bash script, in which
+// the shell function `slack` runs the helper (node with the stub preloaded) with its arguments.
+async function runWith({ responses, args = [], stdin = '', script }:
+  { responses: unknown[]; args?: string[]; stdin?: string; script?: string }): Promise<Result> {
   const id = runs++;
   const responsesFile = join(dir, `responses-${id}.json`);
   const log = join(dir, `log-${id}.jsonl`);
   await writeFile(responsesFile, JSON.stringify(responses));
   await writeFile(log, '');
+  const helper = [process.execPath, '--import', pathToFileURL(stub).href, HELPER];
+  const [file, argv] = script === undefined ? [helper[0], [...helper.slice(1), ...args]] : ['bash', ['-c', 'slack() { "$NODE" --import "$STUB_URL" "$HELPER_PATH" "$@"; }\n' + script]];
   const result = await new Promise<{ code: number; stdout: string; stderr: string }>((done) => {
-    execFile(process.execPath, ['--import', pathToFileURL(stub).href, HELPER, ...args], {
+    const child = execFile(file, argv, {
       timeout: 30_000,
-      env: { ...process.env, SLACK_BOT_TOKEN: 'xoxb-test', SLACK_STUB_RESPONSES: responsesFile, SLACK_STUB_LOG: log },
+      env: {
+        ...process.env, SLACK_BOT_TOKEN: 'xoxb-test', SLACK_STUB_RESPONSES: responsesFile, SLACK_STUB_LOG: log,
+        NODE: helper[0], STUB_URL: helper[2], HELPER_PATH: helper[3],
+      },
     }, (error, stdout, stderr) => {
       done({ code: error && 'code' in error ? (error.code as number) : 0, stdout, stderr });
     });
+    child.stdin!.end(stdin);
   });
   const requests = (await readFile(log, 'utf8')).split('\n').filter(Boolean).map((line) => JSON.parse(line));
   return { ...result, requests };
@@ -64,8 +78,8 @@ function thread(...messages: object[]) {
   return { ok: true, messages: [QUESTION, ...messages] };
 }
 
-test('ask posts the question to the channel and prints its ts', async () => {
-  const { code, stdout, requests } = await run([{ ok: true, ts: QUESTION.ts }], 'ask', '--text', 'Should it be fixed?');
+test('ask posts the question from stdin to the channel and prints its ts', async () => {
+  const { code, stdout, requests } = await runWith({ responses: [{ ok: true, ts: QUESTION.ts }], args: ['ask'], stdin: 'Should it be fixed?\n' });
   assert.equal(code, 0);
   assert.equal(stdout.trim(), QUESTION.ts);
   assert.equal(requests.length, 1);
@@ -74,12 +88,39 @@ test('ask posts the question to the channel and prints its ts', async () => {
   assert.deepEqual(JSON.parse(requests[0].body!), { channel: 'C0CMJCT120L', text: 'Should it be fixed?' });
 });
 
-test('reply posts in the thread and prints the reply ts', async () => {
-  const { code, stdout, requests } = await run([{ ok: true, ts: '1764237600.000200' }],
-    'reply', '--ts', QUESTION.ts, '--text', 'Version 0.1.0');
+test('reply posts the message from stdin in the thread and prints the reply ts', async () => {
+  const { code, stdout, requests } = await runWith({ responses: [{ ok: true, ts: '1764237600.000200' }],
+    args: ['reply', '--ts', QUESTION.ts], stdin: 'Version 0.1.0\n' });
   assert.equal(code, 0);
   assert.equal(stdout.trim(), '1764237600.000200');
   assert.deepEqual(JSON.parse(requests[0].body!), { channel: 'C0CMJCT120L', thread_ts: QUESTION.ts, text: 'Version 0.1.0' });
+});
+
+// Text quoted from an issue title or a reply: shell syntax that must be posted, not run.
+const HOSTILE = 'Issue #7 reproduces: "`touch PWNED` hangs" $(touch PWNED) $SLACK_BOT_TOKEN \\ \'q\'\nEOF\nShould it be fixed?';
+
+test('ask and reply post text with backticks, $( and quotes from a quoted heredoc unchanged', async () => {
+  for (const [command, ts] of [['ask', ''], ['reply', ` --ts ${QUESTION.ts}`]]) {
+    const cwd = await mkdtemp(join(dir, 'heredoc-'));
+    const script = `cd '${cwd}'\nslack ${command}${ts} <<'SLACK_MESSAGE'\n${HOSTILE}\nSLACK_MESSAGE\n`;
+    const { code, requests } = await runWith({ responses: [{ ok: true, ts: QUESTION.ts }], script });
+    assert.equal(code, 0);
+    assert.equal(JSON.parse(requests[0].body!).text, HOSTILE);
+    await assert.rejects(readFile(join(cwd, 'PWNED')), { code: 'ENOENT' });
+  }
+});
+
+test('ask posts a multi-line message from stdin unchanged', async () => {
+  const { code, requests } = await runWith({ responses: [{ ok: true, ts: QUESTION.ts }], args: ['ask'], stdin: HOSTILE + '\n' });
+  assert.equal(code, 0);
+  assert.equal(JSON.parse(requests[0].body!).text, HOSTILE);
+});
+
+test('ask with an empty stdin exits 1 without posting', async () => {
+  const { code, stderr, requests } = await runWith({ responses: [{ ok: true, ts: QUESTION.ts }], args: ['ask'], stdin: '' });
+  assert.equal(code, 1);
+  assert.match(stderr, /ask needs a message on stdin/);
+  assert.equal(requests.length, 0);
 });
 
 test('wait prints the human replies with their ts and ignores the question and bot replies', async () => {

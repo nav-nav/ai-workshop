@@ -91,14 +91,19 @@ Only a reproduced issue gets this label, and only after the recording is attache
 ## 6. Ask in Slack whether to fix it
 
 Only for a reproduced issue. Post to channel `C0CMJCT120L` with `SLACK_BOT_TOKEN`, as a command
-of its own:
+of its own. The message is read from stdin: always pass it through a heredoc with a quoted
+delimiter (`<<'SLACK_MESSAGE'`), never as a quoted argument, because the title and replies are
+written by others and may contain `` ` ``, `$(…)` or quotes that the shell would run or expand.
+The closing `SLACK_MESSAGE` must be alone on its line, at its start:
 
 ```bash
-node .claude/skills/issue-triage/slack.ts ask --text "Issue #<number> reproduces: <title>
+node .claude/skills/issue-triage/slack.ts ask <<'SLACK_MESSAGE'
+Issue #<number> reproduces: <title>
 <issue URL>
 Priority: <high|medium|low>. <one-line summary of the behaviour and the code involved>
 Recording: <link>
-Should it be fixed? Reply in this thread."
+Should it be fixed? Reply in this thread.
+SLACK_MESSAGE
 ```
 
 It prints the thread timestamp `<ts>`. Write it down (it is in the output; keep it in your notes
@@ -130,7 +135,9 @@ node .claude/skills/issue-triage/slack.ts wait --ts <ts> --timeout 9
   it is not returned again:
 
   ```bash
-  node .claude/skills/issue-triage/slack.ts reply --ts <ts> --text "<answer>"
+  node .claude/skills/issue-triage/slack.ts reply --ts <ts> <<'SLACK_MESSAGE'
+  <answer>
+  SLACK_MESSAGE
   node .claude/skills/issue-triage/slack.ts wait --ts <ts> --after <latest reply ts> --timeout <minutes>
   ```
 - **No reply** (exit 2 once 60 minutes have passed): do not label the issue. Tell the user the
