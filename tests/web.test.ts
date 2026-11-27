@@ -388,6 +388,13 @@ async function openPage(fetch: typeof globalThis.fetch) {
       whileScanning?.();
       await handled;
     },
+    /** Types the URL and presses Scan, without waiting: resolves once the page has handled it. */
+    press(url: string): Promise<unknown> {
+      elements['repo-url'].value = url;
+      const submit = elements['scan-form'].listeners.submit;
+      assert.ok(submit, 'the form listens for submit');
+      return Promise.resolve(submit({ preventDefault() {} }));
+    },
     /** Types into the filter input and fires the input event. */
     type(text: string) {
       elements.filter.value = text;
@@ -629,6 +636,93 @@ test('page: detail panel is cleared on new scan', async () => {
   assert.equal(page.detail.hidden, false);
   await page.scan('https://github.com/JetBrains/multi');
   assert.equal(page.detail.hidden, true, 'detail panel is hidden after a new scan');
+});
+
+// --- overlapping scans: only the last one pressed is shown (issue #35) ---
+
+/**
+ * GitHub answering from the recordings, but holding back every request for `id` until `release()`:
+ * a slow scan, such as JetBrains/kotlin, that a newer scan overtakes.
+ */
+function slow(recording: Recording, id: string) {
+  const answer = replay(recording);
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const fetch = (async (url: string, init?: RequestInit) => {
+    if (String(url).includes(`/${id}/`) || String(url).endsWith(`/${id}`)) await released;
+    return answer(String(url), init as Parameters<Fetch>[1]);
+  }) as typeof globalThis.fetch;
+  return { fetch, release };
+}
+
+/** The repository headers and the number of skill cards on the page. */
+function shown(page: Awaited<ReturnType<typeof openPage>>) {
+  return {
+    headers: page.results.querySelectorAll('.repo-header').map((header) => header.textContent.replace(/\s+/g, ' ').trim()),
+    cards: page.results.querySelectorAll('.skill-card').length,
+  };
+}
+
+const KOOG_AND_MPS: Recording = { ...recorded('JetBrains/koog'), ...recorded('JetBrains/MPS') };
+
+test('page: Scan pressed twice for the same repository (a double-click) lists it once (issue #35)', async () => {
+  const page = await openPage(replay(KOOG_AND_MPS) as typeof fetch);
+  const first = page.press('https://github.com/JetBrains/koog');
+  const second = page.press('https://github.com/JetBrains/koog');
+  await Promise.all([first, second]);
+  assert.deepEqual(shown(page), { headers: ['JetBrains/koog 4 skills'], cards: 4 });
+  assert.equal(page.status.textContent, '');
+});
+
+test('page: a scan that answers after a newer one is dropped, not added to the list (issue #35)', async () => {
+  const github = slow(KOOG_AND_MPS, 'JetBrains/MPS');
+  const page = await openPage(github.fetch);
+  const mps = page.press('https://github.com/JetBrains/MPS');
+  await page.press('https://github.com/JetBrains/koog');
+  assert.deepEqual(shown(page), { headers: ['JetBrains/koog 4 skills'], cards: 4 });
+  github.release();
+  await mps;
+  assert.deepEqual(shown(page), { headers: ['JetBrains/koog 4 skills'], cards: 4 }, 'MPS answered late: still only koog');
+  assert.equal(page.filter.hidden, false, 'the filter of koog\'s skills stays');
+});
+
+test('page: a newer scan still shows "Scanning…" when an older one answers first (issue #35)', async () => {
+  const github = slow(KOOG_AND_MPS, 'JetBrains/koog');
+  const page = await openPage(github.fetch);
+  const mps = page.press('https://github.com/JetBrains/MPS');
+  const koog = page.press('https://github.com/JetBrains/koog');
+  await mps;
+  assert.equal(page.status.textContent, 'Scanning…', 'koog has not answered yet');
+  assert.deepEqual(shown(page), { headers: [], cards: 0 }, 'MPS answered, but koog was pressed after it');
+  github.release();
+  await koog;
+  assert.deepEqual(shown(page), { headers: ['JetBrains/koog 4 skills'], cards: 4 });
+});
+
+test('page: a slow scan that answers after an invalid address leaves only the error (issue #35)', async () => {
+  const github = slow(KOOG_AND_MPS, 'JetBrains/MPS');
+  const page = await openPage(github.fetch);
+  const mps = page.press('https://github.com/JetBrains/MPS');
+  await page.press('not a url');
+  assert.equal(page.status.textContent, 'Not a GitHub repository URL: not a url');
+  github.release();
+  await mps;
+  assert.equal(page.status.textContent, 'Not a GitHub repository URL: not a url', 'the error stays');
+  assert.equal(page.status.className, 'status error');
+  assert.deepEqual(shown(page), { headers: [], cards: 0 }, 'no MPS skills under the error');
+  assert.equal(page.filter.hidden, true);
+});
+
+test('page: an earlier scan that fails late does not replace the newer scan\'s skills with its error (issue #35)', async () => {
+  const github = slow({ ...KOOG_AND_MPS, ...LIMITED }, 'JetBrains/kotlin');
+  const page = await openPage(github.fetch);
+  const kotlin = page.press('https://github.com/JetBrains/kotlin');
+  await page.press('https://github.com/JetBrains/koog');
+  github.release();
+  await kotlin;
+  assert.equal(page.status.textContent, '');
+  assert.equal(page.status.className, 'status');
+  assert.deepEqual(shown(page), { headers: ['JetBrains/koog 4 skills'], cards: 4 });
 });
 
 // --- GITHUB_TOKEN: the server's token, used for the page's GitHub requests (issue #10) ---

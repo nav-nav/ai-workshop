@@ -9,10 +9,17 @@ const status = document.getElementById('status') as HTMLElement;
 const results = document.getElementById('results') as HTMLElement;
 const detailPanel = document.getElementById('detail-panel') as HTMLElement;
 
+/**
+ * Counts the scans pressed. A scan's answer is shown only if no newer scan was pressed since: one
+ * that answers late (a double-click, a slow repository, a corrected URL) is dropped (issue #35).
+ */
+let scans = 0;
+
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const url = input.value.trim();
   if (!url) return;
+  const scanned = ++scans;
 
   status.textContent = 'Scanning…';
   status.className = 'status loading';
@@ -24,10 +31,12 @@ form.addEventListener('submit', async (e) => {
 
   try {
     const result = await backend.scan(url);
+    if (scanned !== scans) return;
     status.textContent = '';
     status.className = 'status';
     render(result);
   } catch (error) {
+    if (scanned !== scans) return;
     status.textContent = error instanceof Error ? error.message : String(error);
     status.className = 'status error';
   }
