@@ -19,14 +19,29 @@ including uncommitted changes.
 
 ```bash
 git fetch -q origin main
-git diff origin/main...HEAD --stat -- . ':!memory/' && git diff origin/main...HEAD -- . ':!memory/'  # committed
-git diff HEAD -- . ':!memory/'                                      # uncommitted
+git diff origin/main...HEAD --stat -- ':/' ':(top,exclude,glob)memory/*.md' && git diff origin/main...HEAD -- ':/' ':(top,exclude,glob)memory/*.md'  # committed
+git diff HEAD -- ':/' ':(top,exclude,glob)memory/*.md'                # uncommitted
+git diff origin/main...HEAD --name-status -- ':(top)memory/'          # the notes
 git log --format='%h %s%n%b' origin/main..HEAD                      # the commits
 gh pr diff <number> && gh pr view <number> --json title,body,commits  # a pull request
 ```
 
-Never review the notes in `memory/` (written by `/update-memory`): leave them out of the diff, and
-do not read them or report anything about them. For a pull request, skip their hunks in `gh pr diff`.
+The pathspecs start at the repository root (`:/`, `top`), so the diff is the whole change from
+any directory.
+
+The notes in `memory/` (written by `/update-memory`) are out of the behaviour review: do not judge
+their wording or content, and do not use them as context. They are still checked, because nothing
+else guards what gets committed there:
+
+- The change only **adds** files, and only `memory/<name>.md` directly under `memory/`. A note that
+  is modified or deleted, any other file type, or a subdirectory is a **blocker**. The
+  `--name-status` line above lists them; the other diffs already show anything that is not a
+  top-level `memory/*.md`.
+- Scan the added lines of each note (`git diff origin/main...HEAD -- ':(top)memory/'`, or its
+  hunks in `gh pr diff`) for secrets and personal data only: token or key values, passwords,
+  credentials, e-mail addresses, private hostnames. Any hit is a **blocker**: once merged it is in
+  git history. Report only the path and line and what kind of secret it is; never repeat the
+  value.
 
 Read [spec/](../../../spec/) and [AGENTS.md](../../../AGENTS.md) before you judge behaviour.
 Read each changed file in full, not just its hunks.
